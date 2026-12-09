@@ -1,1 +1,55 @@
-# teachingscience
+# Science X — Interactive Textbook
+
+A responsive React learning platform for the Maharashtra State Board Standard X Science & Technology — Part 1 textbook.
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+## Production build
+
+```bash
+npm run build
+npm test
+npm run preview
+```
+
+The app includes chapter learning pages, source PDF viewing, progress tracking, keyword-grounded AI teacher chat, chapter revision notes, assessments, dark mode, and interactive simulations.
+
+## Admin lesson uploads (Vercel + MongoDB Atlas)
+
+The Learn tab displays only published page text from Atlas. Picture Pages, Concepts, Overview, PDF Source, and chapter navigation remain unchanged. The Admin panel accepts a text-based PDF export, extracts its text into a draft, and lets an administrator review the text and map each PDF page to a chapter page before publishing.
+
+PDFs are sent in 1 MB chunks to avoid Vercel's request-body limit, then stored in MongoDB Atlas GridFS. Uploads are limited to 25 MB and 100 PDF pages. Image-only/scanned PDFs are not OCR'd; export slides with selectable text or run OCR before uploading.
+
+### Configure
+
+1. Create a MongoDB Atlas database user with access only to the app database, and configure Atlas network access for your Vercel deployment. Do not expose the database to all IP addresses unless you knowingly accept that risk.
+2. Deploy this Vite project to Vercel. The `api/` directory contains the serverless functions; Vercel discovers these automatically.
+3. Add these variables in the Vercel project's **Settings → Environment Variables** for each deployment environment:
+
+   | Variable | Purpose |
+   | --- | --- |
+   | `MONGODB_URI` | Atlas connection string; keep it server-only |
+   | `MONGODB_DB` | Optional database name; defaults to `science_x` |
+   | `ADMIN_USERNAME` | The single admin account name |
+   | `ADMIN_PASSWORD` | A strong, unique admin password |
+   | `ADMIN_SESSION_SECRET` | Random secret of at least 32 bytes, used to sign admin sessions |
+
+   Generate a session secret with `openssl rand -base64 48`. Do not prefix these values with `VITE_`, commit them, or paste them into the app's client code.
+4. Redeploy after setting or changing environment variables. Open **Admin panel** in the app, sign in, choose a chapter, upload a PDF, review and map its extracted pages, then explicitly publish.
+
+Published page text is available to the Learn tab; uploaded PDF files remain private in GridFS. Unpublished drafts are visible only to the authenticated admin.
+
+### Local development
+
+`npm run dev` starts the Vite frontend only. To test the API routes locally, link the project with the Vercel CLI, add the same environment variables with `vercel env`, then run:
+
+```bash
+npx vercel dev
+```
+
+Never use production credentials in a shared or untrusted development environment.

@@ -1,0 +1,59 @@
+const { MongoClient, GridFSBucket } = require('mongodb')
+const { HttpError } = require('./http.cjs')
+
+const globalForMongo = globalThis
+
+async function getDatabase() {
+  if (!process.env.MONGODB_URI) {
+    throw new HttpError(503, 'MongoDB is not configured.')
+  }
+
+  if (!globalForMongo.scienceMongoClientPromise) {
+    const client = new MongoClient(process.env.MONGODB_URI, {
+      serverSelectionTimeoutMS: 10000,
+    })
+    globalForMongo.scienceMongoClientPromise = client.connect()
+  }
+
+  let client
+  try {
+    client = await globalForMongo.scienceMongoClientPromise
+  } catch (error) {
+    globalForMongo.scienceMongoClientPromise = null
+    globalForMongo.scienceMongoIndexesPromise = null
+    throw error
+  }
+  const database = client.db(process.env.MONGODB_DB || 'science_x')
+
+  if (!globalForMongo.scienceMongoIndexesPromise) {
+    globalForMongo.scienceMongoIndexesPromise = Promise.all([
+      database.collection('learn_pages').createIndex(
+        { chapterId: 1, pageIndex: 1 },
+        { unique: true },
+      ),
+      database.collection('upload_sessions').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 },
+      ),
+      database.collection('upload_chunks').createIndex(
+        { uploadId: 1, index: 1 },
+        { unique: true },
+      ),
+      database.collection('upload_chunks').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 },
+      ),
+      database.collection('lesson_drafts').createIndex({ chapterId: 1, createdAt: -1 }),
+    ])
+  }
+
+  try {
+    await globalForMongo.scienceMongoIndexesPromise
+  } catch (error) {
+    globalForMongo.scienceMongoIndexesPromise = null
+    throw error
+  }
+  return { client, database, bucket: new GridFSBucket(database, { bucketName: 'lesson_pdfs' }) }
+}
+
+module.exports = { getDatabase }
