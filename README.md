@@ -50,6 +50,8 @@ The API is consolidated into 11 Vercel functions to stay within the Hobby plan's
    Generate a session secret with `openssl rand -base64 48`. Do not prefix these values with `VITE_`, commit them, or paste them into the app's client code.
 4. Redeploy after setting or changing environment variables. Open `/admin` on the deployed site, sign in, choose a chapter, upload a PDF, review and map its extracted pages, then explicitly publish. The admin page is intentionally omitted from the site navigation.
 
+The placeholder-only [`.env.example`](./.env.example) documents the required variables. Replace every placeholder before using it locally; it is not a source of working credentials.
+
 Published page text is available to the Learn tab; uploaded PDF files remain private in GridFS. Unpublished drafts are visible only to the authenticated admin.
 
 ## Student, teacher, and course-content accounts
