@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Atom, BookOpen, Check, ChevronRight, CircleUserRound, FlaskConical,
-  GraduationCap, Home, Languages, LayoutDashboard, Menu, Moon, Play,
+  GraduationCap, Home, Languages, LayoutDashboard, LogOut, Menu, Moon, Play,
   RotateCcw, Search, Send, Sparkles, Sun, Trophy, X, ZoomIn, ZoomOut
 } from 'lucide-react'
 import curriculum from './curriculum.json'
@@ -141,6 +141,8 @@ function App() {
   const [adminSession, setAdminSession] = useState(false)
   const [authStatus, setAuthStatus] = useState('checking')
   const [authError, setAuthError] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
+  const [signOutError, setSignOutError] = useState('')
 
   useEffect(() => localStorage.setItem('science-progress', JSON.stringify(progress)), [progress])
   useEffect(() => {
@@ -190,6 +192,26 @@ function App() {
       window.history.replaceState(null, '', '/')
     }
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  async function signOutFromTopbar() {
+    setSigningOut(true)
+    setSignOutError('')
+    try {
+      const endpoint = adminSession || account?.role === 'admin'
+        ? '/api/admin/logout'
+        : '/api/auth/logout'
+      const response = await fetch(endpoint, { method: 'POST', credentials: 'same-origin' })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Sign-out failed.')
+      setAccount(null)
+      setAdminSession(false)
+      setAuthStatus('unauthenticated')
+      setAuthError('')
+    } catch (error) {
+      setSignOutError(error.message)
+    } finally {
+      setSigningOut(false)
+    }
   }
   const openChapter = (id) => { setChapterId(id); navigate('chapter') }
   const openSubject = (id, destination = 'subject') => { setSubjectId(id); navigate(destination) }
@@ -258,9 +280,13 @@ function App() {
             <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && navigate('library')} placeholder="Search subjects and chapters..." />
             <kbd>⌘ K</kbd>
           </div>
+          {signOutError && <span className="topbar-signout-error" role="alert">{signOutError}</span>}
           <div className="top-actions">
             <button className="icon-button" onClick={() => setDark(v => !v)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
             <button className="continue-button" onClick={() => subjectHasContent ? openChapter(chapter.id) : navigate('subject')}><Play size={15} fill="currentColor" /> Continue</button>
+            {authenticated && <button className="secondary top-sign-out" onClick={signOutFromTopbar} disabled={signingOut}>
+              <LogOut size={15} />{signingOut ? 'Signing out…' : 'Sign out'}
+            </button>}
           </div>
         </header>
 
