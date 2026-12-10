@@ -82,17 +82,17 @@ async function readApiJson(response) {
     return JSON.parse(text)
   } catch {
     if (text.includes('DEPLOYMENT_NOT_FOUND')) {
-      throw new Error('No application deployment is assigned to this domain. Check the hosting configuration.')
+      throw new Error('Vercel has no deployment assigned to this domain. Deploy the latest commit and check the project domain settings.')
     }
     if (!contentType.includes('application/json')) {
       const hostname = new URL(response.url).hostname
       if (['localhost', '127.0.0.1', '0.0.0.0'].includes(hostname)) {
-        throw new Error('The Vite dev server does not run API functions. Configure a compatible local API server.')
+        throw new Error('The Vite dev server does not run API functions. Start local development with `npm run dev:vercel`.')
       }
       if (contentType.includes('javascript')) {
-        throw new Error('This API route was served as JavaScript instead of running as a function. Check the local API server or deployment configuration.')
+        throw new Error('This API route was served as JavaScript instead of running as a function. Restart with `npm run dev:vercel` locally, or check that Vercel deployed the API functions.')
       }
-      throw new Error(`Expected JSON from the API but received ${contentType || 'a non-JSON response'} (HTTP ${response.status}). Check the API server and deployment configuration.`)
+      throw new Error(`Expected JSON from the API but received ${contentType || 'a non-JSON response'} (HTTP ${response.status}). Check the Vercel deployment logs and API functions.`)
     }
     throw new Error(`The API returned invalid JSON (${response.status}).`)
   }
@@ -1405,7 +1405,7 @@ function AdminPage({ onAdminSessionChange, adminSession, account }) {
       <label>PDF export
         <input ref={fileInputRef} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event => { setFile(event.target.files?.[0] || null); setMessage(''); setError('') }} />
       </label>
-      <p className="admin-help">PDFs upload in 1 MB parts. Maximum 25 MB. Image-only scans need OCR before upload.</p>
+      <p className="admin-help">PDFs upload in 1 MB parts to support Vercel’s request-size limit. Maximum 25 MB. Image-only scans need OCR before upload.</p>
       <button className="primary" onClick={uploadPdf} disabled={busy || !file}>{busy && message.startsWith('Uploading') ? message : 'Upload PDF for review'}</button>
     </div>
 
