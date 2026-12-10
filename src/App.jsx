@@ -76,12 +76,20 @@ function readProgress() {
 }
 
 async function readApiJson(response) {
+  const contentType = response.headers.get('content-type') || ''
+  const text = await response.text()
   try {
-    return await response.json()
+    return JSON.parse(text)
   } catch {
-    const contentType = response.headers.get('content-type') || ''
+    if (text.includes('DEPLOYMENT_NOT_FOUND')) {
+      throw new Error('Vercel has no deployment assigned to this domain. Deploy the latest commit and check the project domain settings.')
+    }
     if (!contentType.includes('application/json')) {
-      throw new Error('The API did not return JSON. Locally, use `npx vercel dev` instead of `npm run dev`, which only serves the frontend. On Vercel, confirm the API functions were deployed.')
+      const hostname = new URL(response.url).hostname
+      if (['localhost', '127.0.0.1', '0.0.0.0'].includes(hostname)) {
+        throw new Error('The Vite dev server does not run API functions. Start local development with `npx vercel dev`.')
+      }
+      throw new Error(`Expected JSON from the API but received ${contentType || 'a non-JSON response'} (HTTP ${response.status}). Check the Vercel deployment logs and API functions.`)
     }
     throw new Error(`The API returned invalid JSON (${response.status}).`)
   }
@@ -159,7 +167,7 @@ function App() {
         }
         const failures = [accountResult, adminResult].filter(result => result.status === 'rejected')
         if (failures.length) {
-          setAuthError(failures.map(result => result.reason?.message).filter(Boolean).join(' '))
+          setAuthError([...new Set(failures.map(result => result.reason?.message).filter(Boolean))].join(' '))
           setAuthStatus('error')
         } else {
           setAuthStatus('unauthenticated')
