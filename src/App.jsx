@@ -6269,6 +6269,7 @@ function TeacherPage({ subject, onSubjectChange }) {
   const [mode, setMode] = useState('Beginner')
   const [materials, setMaterials] = useState([])
   const [materialsStatus, setMaterialsStatus] = useState('loading')
+  const messagesEndRef = useRef(null)
 
   useEffect(() => {
     let active = true
@@ -6296,6 +6297,10 @@ function TeacherPage({ subject, onSubjectChange }) {
     setMessages([{ role: 'assistant', text: `Hi! I’m your ${subject.name} teacher. I answer from saved course materials and curated explanations. Choose a subject and ask a question.` }])
     setInput('')
   }, [subject.id, subject.name])
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+  }, [messages])
 
   const ask = () => {
     const question = input.trim()
@@ -6332,11 +6337,12 @@ function TeacherPage({ subject, onSubjectChange }) {
       </div>
       {materialsStatus === 'loading' && <p className="teacher-material-status" role="status">Loading saved course materials…</p>}
       {materialsStatus === 'error' && <p className="teacher-material-status error" role="status">Saved course materials could not be loaded. Curated explanations are still available.</p>}
-      <div className="messages">
+      <div className="messages" role="log" aria-label="Conversation">
         {messages.map((m, i) => <div key={i} className={`message ${m.role}`}>
           {m.role === 'assistant' && <span className="message-avatar"><Sparkles size={15} /></span>}
           <p>{m.text}</p>
         </div>)}
+        <div ref={messagesEndRef} className="messages-end" aria-hidden="true" />
       </div>
       <div className="chat-input">
         <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && ask()} placeholder={`Ask about ${subject.name}...`} />
