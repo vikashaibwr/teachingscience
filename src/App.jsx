@@ -91,7 +91,7 @@ function getInitialPage() {
   return ({
     '/admin': 'admin',
     '/login': 'account',
-    '/register': 'register',
+    '/register': 'account',
     '/reset-password': 'reset-password',
   })[window.location.pathname] || 'home'
 }
@@ -103,22 +103,17 @@ function PublicPage({ children }) {
   </div>
 }
 
-function AuthAccessPage({ mode, account, adminSession, authError, setAccount, setAdminSession, navigate }) {
+function AuthAccessPage({ account, adminSession, authError, setAccount, setAdminSession, navigate }) {
   return <div className="auth-access">
-    <div className="auth-choice-tabs" role="tablist" aria-label="Account access">
-      <button role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''} onClick={() => navigate('account')}>Sign in</button>
-      <button role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''} onClick={() => navigate('register')}>Register</button>
-    </div>
+    <div className="auth-sign-in-label">SIGN IN</div>
     {authError && <p className="admin-error auth-system-error" role="alert">{authError}</p>}
-    {mode === 'register'
-      ? <RegistrationPage navigate={navigate} />
-      : <AccountPage
-        account={account}
-        adminSession={adminSession}
-        setAccount={setAccount}
-        setAdminSession={setAdminSession}
-        navigate={navigate}
-      />}
+    <AccountPage
+      account={account}
+      adminSession={adminSession}
+      setAccount={setAccount}
+      setAdminSession={setAdminSession}
+      navigate={navigate}
+    />
   </div>
 }
 
@@ -198,7 +193,7 @@ function App() {
   const sectionTitle = navItems.find(([id]) => id === sectionToOpen)?.[1] || 'this section'
   const authenticated = Boolean(account || adminSession)
 
-  if (authStatus === 'checking' && !['admin', 'register', 'reset-password'].includes(page)) {
+  if (authStatus === 'checking' && !['admin', 'reset-password'].includes(page)) {
     return <PublicPage><div className="auth-loading">Checking your sign-in…</div></PublicPage>
   }
   if (!authenticated && page !== 'admin') {
@@ -207,7 +202,6 @@ function App() {
     }
     return <PublicPage>
       <AuthAccessPage
-        mode={page === 'register' ? 'register' : 'login'}
         account={account}
         adminSession={adminSession}
         authError={authError}
@@ -272,7 +266,6 @@ function App() {
         {page === 'question-bank' && (subjectHasContent ? <QuestionBankPage chapter={chapter} openChapter={openChapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'revision' && (subjectHasContent ? <RevisionPage openChapter={openChapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'account' && <AccountPage account={account} adminSession={adminSession} setAccount={setAccount} setAdminSession={setAdminSession} navigate={navigate} />}
-        {page === 'register' && <RegistrationPage navigate={navigate} />}
         {page === 'reset-password' && <PasswordSetupPage navigate={navigate} />}
         {CONTENT_SECTION_IDS.has(page === 'chapter' ? 'library' : page) && (
           <CourseContentPanel
@@ -606,22 +599,9 @@ function AccountPage({ account, adminSession, setAccount, setAdminSession, navig
           <label>Password<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required /></label>
           {error && <p className="admin-error" role="alert">{error}</p>}
           <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-          <p className="admin-help">Accounts are created by an administrator. If this is your first sign-in or you forgot your password, ask your administrator for a one-time setup link.</p>
-          <button className="text-button" type="button" onClick={() => navigate('register')}>How to register or reset a password</button>
+          <p className="admin-help">Accounts are created by an administrator. For access or a password reset, ask your administrator for a one-time setup link.</p>
         </form>}
     {error && account && <p className="admin-error" role="alert">{error}</p>}
-  </div>
-}
-
-function RegistrationPage({ navigate }) {
-  return <div className="content">
-    <PageHeading eyebrow="ACCOUNT SETUP" title="Register as a student or teacher" text="Accounts are created by the administrator to keep the learning platform restricted to invited users." />
-    <section className="subject-placeholder registration-info">
-      <span>INVITATION REQUIRED</span>
-      <h2>Ask the administrator to create your account.</h2>
-      <p>The administrator will give you a private, one-time setup link. It expires after 30 minutes and lets you choose your own password.</p>
-      <button className="primary" onClick={() => navigate('account')}>Go to sign in</button>
-    </section>
   </div>
 }
 
