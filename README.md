@@ -21,7 +21,7 @@ npm test
 npm run preview
 ```
 
-The app includes chapter learning pages, source PDF viewing, progress tracking, keyword-grounded AI teacher chat, chapter revision notes, assessments, a Gravitation question bank with worked explanations, dark mode, and interactive simulations.
+The app includes chapter learning pages, source PDF viewing, progress tracking, a local AI Teacher that searches saved course materials and curated explanations across subjects, chapter revision notes, assessments, a Gravitation question bank with worked explanations, dark mode, and interactive simulations. The local AI Teacher does not call an external model; it reports when no saved or curated answer is available.
 
 Home and Library list the course subjects. Dashboard, AI Teacher, Simulation Lab, Assessments, Question Bank, and Revision ask learners to choose a subject before opening that section. Science 1 is populated; the other subjects are placeholders for future content.
 

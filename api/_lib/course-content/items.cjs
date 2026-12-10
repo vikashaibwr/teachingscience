@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto')
 const { ObjectId } = require('mongodb')
 const { getDatabase } = require('../database.cjs')
 const { isAdminSession, requireAccount } = require('../auth.cjs')
-const { normalizeMcqPayload, validateContentTitle, validateCourseTarget } = require('../course-content.cjs')
+const { normalizeMcqPayload, validateContentTitle, validateCourseTarget, validateSubjectId } = require('../course-content.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, sendJson } = require('../http.cjs')
 const { createStudentNotification, sendStudentPushNotifications } = require('../notifications.cjs')
 
@@ -40,10 +40,14 @@ module.exports = async function handler(req, res) {
       const url = requestUrl(req)
       const section = url.searchParams.get('section') || ''
       const subjectId = url.searchParams.get('subjectId') || ''
-      validateCourseTarget(section, subjectId)
+      const allSections = section === 'all'
+      if (allSections) validateSubjectId(subjectId)
+      else validateCourseTarget(section, subjectId)
       const includeAll = url.searchParams.get('all') === '1'
       if (includeAll && !await requireAccount(req, res, database, ['admin'])) return
-      const filter = { section, subjectId }
+      const filter = { subjectId }
+      if (allSections) filter.type = 'mcq'
+      else filter.section = section
       if (!includeAll) filter.status = 'published'
       const records = await items.find(filter).sort({ createdAt: -1 }).toArray()
       sendJson(res, 200, { items: records.map(publicItem) })

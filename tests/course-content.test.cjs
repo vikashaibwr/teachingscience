@@ -21,8 +21,13 @@ const itemCollection = {
   async insertOne(item) {
     savedItems.push(item)
   },
-  find() {
-    return { sort() { return this }, async toArray() { return savedItems } }
+  find(filter = {}) {
+    return {
+      sort() { return this },
+      async toArray() {
+        return savedItems.filter(item => Object.entries(filter).every(([key, value]) => item[key] === value))
+      },
+    }
   },
 }
 const notificationCollection = {
@@ -149,6 +154,13 @@ test('teachers can publish validated MCQs and students cannot author content', a
   assert.equal(savedNotifications[0].section, 'question-bank')
   assert.equal(created.body.notificationDelivery.inApp, true)
   assert.equal(created.body.notificationDelivery.push.configured, false)
+  const teacherContext = await callApi({
+    method: 'GET',
+    url: '/api/course-content?action=items&section=all&subjectId=science1',
+  })
+  assert.equal(teacherContext.status, 200)
+  assert.equal(teacherContext.body.items.length, 1)
+  assert.equal(teacherContext.body.items[0].payload.questions[0].question, 'Which force attracts objects toward Earth?')
 
   const student = { ...teacher, _id: 'student-1', role: 'student' }
   accounts.set(student._id, student)

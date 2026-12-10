@@ -7,6 +7,10 @@ const sectionIds = new Set(sections.map(section => section.id))
 
 function validateCourseTarget(section, subjectId) {
   if (!sectionIds.has(section)) throw new HttpError(400, 'Choose a valid course section.')
+  validateSubjectId(subjectId)
+}
+
+function validateSubjectId(subjectId) {
   if (!subjectIds.has(subjectId)) throw new HttpError(400, 'Choose a valid subject.')
 }
 
@@ -52,4 +56,4 @@ function validateContentTitle(title) {
   return title.trim()
 }
 
-module.exports = { normalizeMcqPayload, validateContentTitle, validateCourseTarget, validateMcqPayload }
+module.exports = { normalizeMcqPayload, validateContentTitle, validateCourseTarget, validateMcqPayload, validateSubjectId }

@@ -7,6 +7,7 @@ import {
 import curriculum from './curriculum.json'
 import contentSections from './contentSections.json'
 import gravitationQuestions from './gravitationQuestions'
+import { getTeacherAnswer } from './teacherKnowledge.mjs'
 import subjects from './subjects'
 import './account-content.css'
 
@@ -415,7 +416,11 @@ function App() {
   const openChapter = (id) => { setChapterId(id); navigate('chapter') }
   const openSubject = (id, destination = 'subject') => { setSubjectId(id); navigate(destination) }
   const openSection = (section) => {
-    if (['dashboard', 'teacher', 'lab', 'quiz', 'question-bank', 'revision'].includes(section)) {
+    if (section === 'teacher') {
+      navigate(section)
+      return
+    }
+    if (['dashboard', 'lab', 'quiz', 'question-bank', 'revision'].includes(section)) {
       setSectionToOpen(section)
       navigate('subject-picker')
       return
@@ -494,10 +499,10 @@ function App() {
         {page === 'library' && <LibraryPage subjects={subjects} search={search} setSearch={setSearch} openSubject={openSubject} />}
         {page === 'subject' && <SubjectPage subject={subject} navigate={navigate} openChapter={openChapter} />}
         {page === 'subject-picker' && <SubjectPicker subjects={subjects} sectionTitle={sectionTitle} openSubject={openSubject} destination={sectionToOpen} />}
-        {page !== 'home' && page !== 'library' && page !== 'subject' && page !== 'subject-picker' && <CourseContext subject={subject} navigate={navigate} />}
+        {page !== 'home' && page !== 'library' && page !== 'subject' && page !== 'subject-picker' && page !== 'teacher' && <CourseContext subject={subject} navigate={navigate} />}
         {page === 'dashboard' && (subjectHasContent ? <DashboardPage openChapter={openChapter} progress={progress} completed={completed} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'chapter' && subjectHasContent && <ChapterPage key={chapter.id} chapter={chapter} openChapter={openChapter} progress={progress} setProgress={setProgress} navigate={navigate} openSection={openSection} />}
-        {page === 'teacher' && (subjectHasContent ? <TeacherPage chapter={chapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'teacher' && <TeacherPage subject={subject} onSubjectChange={setSubjectId} />}
         {page === 'lab' && (subjectHasContent ? <LabPage /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'quiz' && (subjectHasContent ? <QuizPage chapter={chapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'question-bank' && (subjectHasContent ? <QuestionBankPage chapter={chapter} openChapter={openChapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
@@ -6256,57 +6261,77 @@ function Stat({ label, value, total }) {
   return <div className="stat"><span>{label}</span><strong>{value}<small>{total}</small></strong></div>
 }
 
-function TeacherPage({ chapter }) {
+function TeacherPage({ subject, onSubjectChange }) {
   const [messages, setMessages] = useState([
-    { role: 'assistant', text: `Hi! I’m your Science X teacher. Ask me about “${chapter.title}”, or choose beginner, detailed or quick revision mode.` }
+    { role: 'assistant', text: `Hi! I’m your ${subject.name} teacher. I answer from saved course materials and curated explanations. Choose a subject and ask a question.` }
   ])
   const [input, setInput] = useState('')
   const [mode, setMode] = useState('Beginner')
+  const [materials, setMaterials] = useState([])
+  const [materialsStatus, setMaterialsStatus] = useState('loading')
+
+  useEffect(() => {
+    let active = true
+    setMaterials([])
+    setMaterialsStatus('loading')
+    const params = new URLSearchParams({ section: 'all', subjectId: subject.id })
+    fetch(`/api/content/items?${params}`, { credentials: 'same-origin' })
+      .then(async response => {
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || 'Could not load saved course material.')
+        return result.items
+      })
+      .then(items => {
+        if (!active) return
+        setMaterials(items)
+        setMaterialsStatus('ready')
+      })
+      .catch(() => {
+        if (active) setMaterialsStatus('error')
+      })
+    return () => { active = false }
+  }, [subject.id])
+
+  useEffect(() => {
+    setMessages([{ role: 'assistant', text: `Hi! I’m your ${subject.name} teacher. I answer from saved course materials and curated explanations. Choose a subject and ask a question.` }])
+    setInput('')
+  }, [subject.id, subject.name])
 
   const ask = () => {
     const question = input.trim()
     if (!question) return
-    const words = question.toLowerCase().match(/[a-z]+/g)?.filter(w => w.length > 3) || []
-    let matches = []
-    for (const c of curriculum.chapters) {
-      for (const p of c.pages) {
-        const lower = p.text.toLowerCase()
-        const score = words.reduce((n, word) => n + (lower.includes(word) ? 1 : 0), 0)
-        if (score > 0) matches.push({ c, p, score })
-      }
-    }
-    matches.sort((a, b) => b.score - a.score)
-    const result = matches[0]
-    let answer
-    if (result) {
-      const sentences = result.p.text
-        .replace(/\n/g, ' ')
-        .split(/(?<=[.!?])\s+/)
-        .filter(s => s.trim().length > 30)
-      const relevant = sentences.find(s => words.some(w => s.toLowerCase().includes(w))) || sentences[0]
-      answer = mode === 'Quick revision'
-        ? `Quick revision — ${result.c.title}: ${relevant?.slice(0, 260) || 'Review the chapter objectives and source pages.'}`
-        : mode === 'Detailed'
-          ? `Detailed explanation from ${result.c.title}, source page ${result.p.bookPage}: ${relevant || 'This concept is covered in the source text.'}\n\nKey learning objective: ${result.c.objectives.join('; ')}.`
-          : `In simple terms: ${relevant?.slice(0, 360) || 'This topic is covered in the selected chapter.'}\n\nSource: Chapter ${result.c.number}, page ${result.p.bookPage}.`
-    } else {
-      answer = `I could not find that exact phrase in the extracted textbook text. Try a term such as “${chapter.objectives[0]}” or “${chapter.title}”. I will answer only from the PDF source.`
-    }
+    const contextChapters = subject.id === 'science1' ? curriculum.chapters : []
+    const { text: answer } = getTeacherAnswer({
+      question,
+      subjectId: subject.id,
+      subjectName: subject.name,
+      materials,
+      chapters: contextChapters,
+      mode,
+    })
     setMessages(m => [...m, { role: 'user', text: question }, { role: 'assistant', text: answer }])
     setInput('')
   }
 
   return <div className="content teacher-layout">
-    <PageHeading eyebrow="PERSONAL AI TEACHER" title="Ask your Science teacher" text={`Learning context: ${chapter.title}`} />
+    <PageHeading eyebrow="PERSONAL AI TEACHER" title="Ask your teacher" text="Choose any subject. Answers use saved course materials and curated explanations." />
     <div className="chat-panel">
       <div className="chat-header">
         <span className="teacher-avatar"><Sparkles size={20} /></span>
-        <div><strong>Science Guide</strong><small><i /> Grounded in the textbook PDF</small></div>
+        <div><strong>{subject.name} Guide</strong><small><i /> Local course materials only</small></div>
         <Languages size={18} />
       </div>
+      <label className="teacher-subject-select">
+        <span>Subject</span>
+        <select value={subject.id} onChange={event => onSubjectChange(event.target.value)}>
+          {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
       <div className="chat-modes">
         {['Beginner', 'Detailed', 'Quick revision'].map(m => <button key={m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>{m}</button>)}
       </div>
+      {materialsStatus === 'loading' && <p className="teacher-material-status" role="status">Loading saved course materials…</p>}
+      {materialsStatus === 'error' && <p className="teacher-material-status error" role="status">Saved course materials could not be loaded. Curated explanations are still available.</p>}
       <div className="messages">
         {messages.map((m, i) => <div key={i} className={`message ${m.role}`}>
           {m.role === 'assistant' && <span className="message-avatar"><Sparkles size={15} /></span>}
@@ -6314,8 +6339,8 @@ function TeacherPage({ chapter }) {
         </div>)}
       </div>
       <div className="chat-input">
-        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && ask()} placeholder={`Ask about ${chapter.title}...`} />
-        <button onClick={ask} aria-label="Send question"><Send size={18} /></button>
+        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && ask()} placeholder={`Ask about ${subject.name}...`} />
+        <button onClick={ask} aria-label="Send question" disabled={!input.trim()}><Send size={18} /></button>
       </div>
     </div>
   </div>
