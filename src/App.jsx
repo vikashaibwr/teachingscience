@@ -85,6 +85,7 @@ async function readApiJson(response) {
 function App() {
   const [page, setPage] = useState(() => window.location.pathname === '/admin' ? 'admin' : 'home')
   const [subjectId, setSubjectId] = useState('science1')
+  const [sectionToOpen, setSectionToOpen] = useState('dashboard')
   const [chapterId, setChapterId] = useState('gravitation')
   const [progress, setProgress] = useState(readProgress)
   const [sidebar, setSidebar] = useState(false)
@@ -109,7 +110,16 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const openChapter = (id) => { setChapterId(id); navigate('chapter') }
-  const openSubject = (id) => { setSubjectId(id); navigate('subject') }
+  const openSubject = (id, destination = 'subject') => { setSubjectId(id); navigate(destination) }
+  const openSection = (section) => {
+    if (['dashboard', 'teacher', 'lab', 'quiz', 'question-bank', 'revision'].includes(section)) {
+      setSectionToOpen(section)
+      navigate('subject-picker')
+      return
+    }
+    navigate(section)
+  }
+  const sectionTitle = navItems.find(([id]) => id === sectionToOpen)?.[1] || 'this section'
 
   return (
     <div className="app-shell">
@@ -121,7 +131,7 @@ function App() {
         <nav>
           <p className="nav-label">LEARNING</p>
           {navItems.map(([id, label, Icon]) => (
-            <button key={id} className={page === id ? 'active' : ''} onClick={() => navigate(id)}>
+            <button key={id} className={page === id || (page === 'subject-picker' && sectionToOpen === id) ? 'active' : ''} onClick={() => openSection(id)}>
               <Icon size={18} /><span>{label}</span>
             </button>
           ))}
@@ -152,12 +162,13 @@ function App() {
           </div>
         </header>
 
-        {page === 'home' && <HomePage completed={completed} navigate={navigate} subjects={subjects} openSubject={openSubject} />}
+        {page === 'home' && <HomePage completed={completed} navigate={navigate} openSection={openSection} subjects={subjects} openSubject={openSubject} />}
         {page === 'library' && <LibraryPage subjects={subjects} search={search} setSearch={setSearch} openSubject={openSubject} />}
         {page === 'subject' && <SubjectPage subject={subject} navigate={navigate} openChapter={openChapter} />}
-        {page !== 'home' && page !== 'library' && page !== 'subject' && <CourseContext subject={subject} navigate={navigate} />}
+        {page === 'subject-picker' && <SubjectPicker subjects={subjects} sectionTitle={sectionTitle} openSubject={openSubject} destination={sectionToOpen} />}
+        {page !== 'home' && page !== 'library' && page !== 'subject' && page !== 'subject-picker' && <CourseContext subject={subject} navigate={navigate} />}
         {page === 'dashboard' && (subjectHasContent ? <DashboardPage openChapter={openChapter} progress={progress} completed={completed} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
-        {page === 'chapter' && subjectHasContent && <ChapterPage key={chapter.id} chapter={chapter} openChapter={openChapter} progress={progress} setProgress={setProgress} navigate={navigate} />}
+        {page === 'chapter' && subjectHasContent && <ChapterPage key={chapter.id} chapter={chapter} openChapter={openChapter} progress={progress} setProgress={setProgress} navigate={navigate} openSection={openSection} />}
         {page === 'teacher' && (subjectHasContent ? <TeacherPage chapter={chapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'lab' && (subjectHasContent ? <LabPage /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'quiz' && (subjectHasContent ? <QuizPage chapter={chapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
@@ -169,7 +180,7 @@ function App() {
   )
 }
 
-function HomePage({ completed, navigate, subjects, openSubject }) {
+function HomePage({ completed, navigate, openSection, subjects, openSubject }) {
   return (
     <div className="content">
       <section className="hero">
@@ -179,7 +190,7 @@ function HomePage({ completed, navigate, subjects, openSubject }) {
           <p>Choose a subject, explore its chapters, and learn with focused practice and interactive lessons.</p>
           <div className="hero-actions">
             <button className="primary" onClick={() => navigate('library')}>Explore subjects <ChevronRight size={17} /></button>
-            <button className="secondary" onClick={() => navigate('lab')}>Open simulation lab</button>
+            <button className="secondary" onClick={() => openSection('lab')}>Open simulation lab</button>
           </div>
         </div>
         <div className="hero-visual" aria-label="Science illustration">
@@ -279,6 +290,25 @@ function SubjectPage({ subject, navigate, openChapter }) {
   )
 }
 
+function SubjectPicker({ subjects, sectionTitle, openSubject, destination }) {
+  return (
+    <div className="content">
+      <PageHeading eyebrow="COURSE CONTENT" title="Explore subjects" text={`Choose a subject to open ${sectionTitle}.`} />
+      <p className="subject-intro">Science 1 is ready. Other subjects will open when their learning content is added.</p>
+      <div className="subject-grid">
+        {subjects.map((subject, index) => (
+          <SubjectCard
+            key={subject.id}
+            subject={subject}
+            index={index}
+            openSubject={id => openSubject(id, destination)}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function CourseContext({ subject, navigate }) {
   return (
     <div className="course-context">
@@ -305,7 +335,7 @@ function PageHeading({ eyebrow, title, text }) {
   return <div className="page-heading"><span className="eyebrow">{eyebrow}</span><h1>{title}</h1>{text && <p>{text}</p>}</div>
 }
 
-function ChapterPage({ chapter, openChapter, progress, setProgress, navigate }) {
+function ChapterPage({ chapter, openChapter, progress, setProgress, navigate, openSection }) {
   const [tab, setTab] = useState('visual')
   const [pageIndex, setPageIndex] = useState(0)
   const [learnContent, setLearnContent] = useState({ status: 'loading', pages: [] })
@@ -391,7 +421,7 @@ function ChapterPage({ chapter, openChapter, progress, setProgress, navigate }) 
               : <button className="primary" onClick={markComplete}>{complete ? <><Check size={16} /> Completed</> : 'Mark chapter complete'}</button>}
           </div>
         </>}
-        {tab === 'overview' && <Overview chapter={chapter} navigate={navigate} />}
+        {tab === 'overview' && <Overview chapter={chapter} openSection={openSection} />}
         {tab === 'source' && <div className="pdf-panel"><h1>Original PDF page {source.pdfPage}</h1><iframe src={`/science.pdf#page=${source.pdfPage}`} title="Original textbook PDF" /></div>}
         {nextChapter.id !== chapter.id && tab === 'learn' && <button className="next-chapter" onClick={() => openChapter(nextChapter.id)}>Next chapter: {nextChapter.title} <ChevronRight size={16} /></button>}
       </article>
@@ -5308,7 +5338,7 @@ function SourceText({ text }) {
   return <div className="source-text uploaded-source-text">{text.trim()}</div>
 }
 
-function Overview({ chapter, navigate }) {
+function Overview({ chapter, openSection }) {
   return <>
     <div className="lesson-meta"><span>CHAPTER OVERVIEW</span></div>
     <h1>{chapter.title}</h1>
@@ -5317,8 +5347,8 @@ function Overview({ chapter, navigate }) {
     <div className="objective-list">{chapter.objectives.map((o, i) => <div key={o}><span>{i + 1}</span><p>{o}</p></div>)}</div>
     <h3>Practice this chapter</h3>
     <div className="overview-actions">
-      <button className="secondary" onClick={() => navigate('quiz')}><Trophy size={17} /> Take a quiz</button>
-      <button className="secondary" onClick={() => navigate('teacher')}><Sparkles size={17} /> Ask AI teacher</button>
+      <button className="secondary" onClick={() => openSection('quiz')}><Trophy size={17} /> Take a quiz</button>
+      <button className="secondary" onClick={() => openSection('teacher')}><Sparkles size={17} /> Ask AI teacher</button>
     </div>
   </>
 }

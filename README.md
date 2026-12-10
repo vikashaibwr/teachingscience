@@ -19,6 +19,8 @@ npm run preview
 
 The app includes chapter learning pages, source PDF viewing, progress tracking, keyword-grounded AI teacher chat, chapter revision notes, assessments, a Gravitation question bank with worked explanations, dark mode, and interactive simulations.
 
+Home and Library list the course subjects. Dashboard, AI Teacher, Simulation Lab, Assessments, Question Bank, and Revision ask learners to choose a subject before opening that section. Science 1 is populated; the other subjects are placeholders for future content.
+
 ## Admin lesson uploads (Vercel + MongoDB Atlas)
 
 The Learn tab displays only published page text from Atlas. Picture Pages, Concepts, Overview, PDF Source, and chapter navigation remain unchanged. The Admin panel accepts a text-based PDF export, extracts its text into a draft, and lets an administrator review the text and map each PDF page to a chapter page before publishing. Administrators can also edit or unpublish individual live pages.
