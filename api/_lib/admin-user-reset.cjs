@@ -1,7 +1,7 @@
-const { requireAdmin } = require('../../_lib/auth.cjs')
-const { getDatabase } = require('../../_lib/database.cjs')
-const { assertSameOrigin, handleError, readJson, requireMethod, sendJson } = require('../../_lib/http.cjs')
-const { createSetupLink } = require('../../_lib/user-management.cjs')
+const { requireAdmin } = require('./auth.cjs')
+const { getDatabase } = require('./database.cjs')
+const { assertSameOrigin, handleError, readJson, requireMethod, sendJson } = require('./http.cjs')
+const { createSetupLink } = require('./user-management.cjs')
 
 module.exports = async function handler(req, res) {
   if (!requireMethod(req, res, 'POST')) return

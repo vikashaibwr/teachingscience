@@ -66,10 +66,8 @@ databaseModule.getDatabase = async () => {
 }
 
 const createUserHandler = require('../api/admin/users.js')
-const resetAccountHandler = require('../api/admin/users/reset.js')
-const setupHandler = require('../api/auth/reset.js')
-const loginHandler = require('../api/auth/login.js')
-const sessionHandler = require('../api/auth/session.js')
+const resetAccountHandler = createUserHandler
+const authHandler = require('../api/auth.js')
 let adminCookie
 
 before(() => {
@@ -89,8 +87,8 @@ after(() => {
 
 test('anonymous and environment-admin session checks do not require MongoDB', async () => {
   databaseUnavailable = true
-  const result = await call(sessionHandler, { method: 'GET', cookie: null })
-  const adminResult = await call(sessionHandler, { method: 'GET', cookie: adminCookie })
+  const result = await call(authHandler, { method: 'GET', url: '/api/auth?action=session', cookie: null })
+  const adminResult = await call(authHandler, { method: 'GET', url: '/api/auth?action=session', cookie: adminCookie })
   databaseUnavailable = false
   assert.equal(result.status, 200)
   assert.equal(result.body.authenticated, false)
@@ -131,44 +129,66 @@ test('admin setup link activates an account once, then the user can sign in', as
   assert.ok(storedToken.expiresAt.getTime() > Date.now())
 
   const password = 'a-long-private-password'
-  const activated = await call(setupHandler, { body: { token, password } })
+  const activated = await call(authHandler, {
+    url: '/api/auth?action=reset',
+    body: { token, password },
+  })
   assert.equal(activated.status, 200)
   assert.equal(users.get(created.body.user.id).status, 'active')
   assert.equal(users.get(created.body.user.id).passwordHash.includes(password), false)
 
-  const reused = await call(setupHandler, { body: { token, password } })
+  const reused = await call(authHandler, {
+    url: '/api/auth?action=reset',
+    body: { token, password },
+  })
   assert.equal(reused.status, 400)
 
-  const signedIn = await call(loginHandler, {
+  const signedIn = await call(authHandler, {
+    url: '/api/auth?action=login',
     body: { email: 'student@example.test', password },
   })
   assert.equal(signedIn.status, 200)
   assert.match(signedIn.headers['Set-Cookie'], /^science_account=/)
 
   const cookie = signedIn.headers['Set-Cookie'].split(';')[0]
-  const session = await call(sessionHandler, { method: 'GET', origin: undefined, cookie })
+  const session = await call(authHandler, {
+    method: 'GET',
+    url: '/api/auth?action=session',
+    origin: undefined,
+    cookie,
+  })
   assert.equal(session.status, 200)
   assert.equal(session.body.account.role, 'student')
 
   const resetLinkResult = await call(resetAccountHandler, {
+    url: '/api/admin/users?action=reset',
     body: { userId: created.body.user.id },
     cookie: adminCookie,
   })
   assert.equal(resetLinkResult.status, 200)
   const resetToken = new URL(resetLinkResult.body.resetPath, 'https://science.test').searchParams.get('token')
-  const reset = await call(setupHandler, { body: { token: resetToken, password: 'a-different-long-password' } })
+  const reset = await call(authHandler, {
+    url: '/api/auth?action=reset',
+    body: { token: resetToken, password: 'a-different-long-password' },
+  })
   assert.equal(reset.status, 200)
-  const invalidatedSession = await call(sessionHandler, { method: 'GET', cookie })
+  const invalidatedSession = await call(authHandler, {
+    method: 'GET',
+    url: '/api/auth?action=session',
+    cookie,
+  })
   assert.equal(invalidatedSession.body.authenticated, false)
 
   const expiredLinkResult = await call(resetAccountHandler, {
+    url: '/api/admin/users?action=reset',
     body: { userId: created.body.user.id },
     cookie: adminCookie,
   })
   const expiredToken = new URL(expiredLinkResult.body.resetPath, 'https://science.test').searchParams.get('token')
   const expiredRecord = [...resetTokens.values()][0]
   expiredRecord.expiresAt = new Date(Date.now() - 1000)
-  const expired = await call(setupHandler, {
+  const expired = await call(authHandler, {
+    url: '/api/auth?action=reset',
     body: { token: expiredToken, password: 'another-long-password' },
   })
   assert.equal(expired.status, 400)

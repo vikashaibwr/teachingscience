@@ -1,8 +1,8 @@
 const { randomUUID } = require('node:crypto')
-const { requireAccount } = require('../_lib/auth.cjs')
-const { getDatabase } = require('../_lib/database.cjs')
-const { validateContentTitle, validateCourseTarget } = require('../_lib/course-content.cjs')
-const { assertSameOrigin, handleError, HttpError, readJson, readRawBody, requireMethod, sendJson } = require('../_lib/http.cjs')
+const { requireAccount } = require('../auth.cjs')
+const { getDatabase } = require('../database.cjs')
+const { validateContentTitle, validateCourseTarget } = require('../course-content.cjs')
+const { assertSameOrigin, handleError, HttpError, readJson, readRawBody, requireMethod, sendJson } = require('../http.cjs')
 
 const CHUNK_SIZE = 1024 * 1024
 const MAX_FILE_SIZE = 25 * 1024 * 1024

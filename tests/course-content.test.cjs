@@ -36,7 +36,7 @@ databaseModule.getDatabase = async () => ({
     },
   },
 })
-const handler = require('../api/content/items.js')
+const handler = require('../api/course-content.js')
 
 before(() => {
   process.env.ADMIN_USERNAME = 'course-admin'
@@ -51,7 +51,7 @@ after(() => {
   }
 })
 
-async function callApi({ body, cookie, method = 'POST', url = '/api/content/items' } = {}) {
+async function callApi({ body, cookie, method = 'POST', url = '/api/course-content?action=items' } = {}) {
   const headers = { host: 'science.test', origin: 'https://science.test' }
   if (cookie) headers.cookie = cookie
   const req = { method, url, headers, body }

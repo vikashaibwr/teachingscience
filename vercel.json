@@ -3,7 +3,7 @@
     "api/admin/upload.js": {
       "maxDuration": 60
     },
-    "api/content/upload.js": {
+    "api/course-content.js": {
       "maxDuration": 60
     }
   },
@@ -23,6 +23,38 @@
     {
       "source": "/reset-password",
       "destination": "/"
+    },
+    {
+      "source": "/api/auth/login",
+      "destination": "/api/auth?action=login"
+    },
+    {
+      "source": "/api/auth/logout",
+      "destination": "/api/auth?action=logout"
+    },
+    {
+      "source": "/api/auth/reset",
+      "destination": "/api/auth?action=reset"
+    },
+    {
+      "source": "/api/auth/session",
+      "destination": "/api/auth?action=session"
+    },
+    {
+      "source": "/api/admin/users/reset",
+      "destination": "/api/admin/users?action=reset"
+    },
+    {
+      "source": "/api/content/items",
+      "destination": "/api/course-content?action=items"
+    },
+    {
+      "source": "/api/content/upload",
+      "destination": "/api/course-content?action=upload"
+    },
+    {
+      "source": "/api/content/file",
+      "destination": "/api/course-content?action=file"
     }
   ]
 }

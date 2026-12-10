@@ -1,6 +1,6 @@
-const { getCurrentAccount, getUserSession, isAdminSession } = require('../_lib/auth.cjs')
-const { getDatabase } = require('../_lib/database.cjs')
-const { handleError, requireMethod, sendJson } = require('../_lib/http.cjs')
+const { getCurrentAccount, getUserSession, isAdminSession } = require('../auth.cjs')
+const { getDatabase } = require('../database.cjs')
+const { handleError, requireMethod, sendJson } = require('../http.cjs')
 
 module.exports = async function handler(req, res) {
   if (!requireMethod(req, res, 'GET')) return

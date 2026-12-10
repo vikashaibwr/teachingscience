@@ -1,7 +1,7 @@
-const { createUserSessionCookie } = require('../_lib/auth.cjs')
-const { getDatabase } = require('../_lib/database.cjs')
-const { assertSameOrigin, handleError, readJson, requireMethod, sendJson } = require('../_lib/http.cjs')
-const { verifyPassword } = require('../_lib/passwords.cjs')
+const { createUserSessionCookie } = require('../auth.cjs')
+const { getDatabase } = require('../database.cjs')
+const { assertSameOrigin, handleError, readJson, requireMethod, sendJson } = require('../http.cjs')
+const { verifyPassword } = require('../passwords.cjs')
 
 module.exports = async function handler(req, res) {
   if (!requireMethod(req, res, 'POST')) return

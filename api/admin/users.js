@@ -16,6 +16,11 @@ function accountSummary(user) {
 }
 
 module.exports = async function handler(req, res) {
+  const action = new URL(req.url, 'http://localhost').searchParams.get('action')
+  if (action === 'reset') {
+    return require('../_lib/admin-user-reset.cjs')(req, res)
+  }
+
   if (!['GET', 'POST'].includes(req.method)) {
     res.setHeader('Allow', 'GET, POST')
     sendJson(res, 405, { error: 'Method not allowed.' })

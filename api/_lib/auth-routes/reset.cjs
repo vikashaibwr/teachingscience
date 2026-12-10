@@ -1,6 +1,6 @@
-const { getDatabase } = require('../_lib/database.cjs')
-const { assertSameOrigin, handleError, readJson, requireMethod, sendJson } = require('../_lib/http.cjs')
-const { hashPassword, hashResetToken } = require('../_lib/passwords.cjs')
+const { getDatabase } = require('../database.cjs')
+const { assertSameOrigin, handleError, readJson, requireMethod, sendJson } = require('../http.cjs')
+const { hashPassword, hashResetToken } = require('../passwords.cjs')
 
 module.exports = async function handler(req, res) {
   if (!requireMethod(req, res, 'POST')) return

@@ -1,6 +1,6 @@
 const { ObjectId } = require('mongodb')
-const { getDatabase } = require('../_lib/database.cjs')
-const { handleError, sendJson } = require('../_lib/http.cjs')
+const { getDatabase } = require('../database.cjs')
+const { handleError, sendJson } = require('../http.cjs')
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'GET') {

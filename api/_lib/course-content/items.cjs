@@ -1,9 +1,9 @@
 const { randomUUID } = require('node:crypto')
 const { ObjectId } = require('mongodb')
-const { getDatabase } = require('../_lib/database.cjs')
-const { isAdminSession, requireAccount } = require('../_lib/auth.cjs')
-const { normalizeMcqPayload, validateContentTitle, validateCourseTarget } = require('../_lib/course-content.cjs')
-const { assertSameOrigin, handleError, HttpError, readJson, sendJson } = require('../_lib/http.cjs')
+const { getDatabase } = require('../database.cjs')
+const { isAdminSession, requireAccount } = require('../auth.cjs')
+const { normalizeMcqPayload, validateContentTitle, validateCourseTarget } = require('../course-content.cjs')
+const { assertSameOrigin, handleError, HttpError, readJson, sendJson } = require('../http.cjs')
 
 function requestUrl(req) {
   return new URL(req.url, 'http://localhost')

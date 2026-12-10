@@ -33,6 +33,8 @@ PDFs are sent in 1 MB chunks to avoid Vercel's request-body limit, then stored i
 
 ### Configure
 
+The API is consolidated into 11 Vercel functions to stay within the Hobby plan's 12-function deployment limit. Add new endpoint logic to the existing dispatchers instead of adding extra function files under `api/`.
+
 1. Create a MongoDB Atlas database user with access only to the app database, and configure Atlas network access for your Vercel deployment. Do not expose the database to all IP addresses unless you knowingly accept that risk.
 2. Deploy this Vite project to Vercel. The `api/` directory contains the serverless functions; Vercel discovers these automatically.
 3. Add these variables in the Vercel project's **Settings → Environment Variables** for each deployment environment:
