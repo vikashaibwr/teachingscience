@@ -44,6 +44,25 @@ async function getDatabase() {
         { expireAfterSeconds: 0 },
       ),
       database.collection('lesson_drafts').createIndex({ chapterId: 1, createdAt: -1 }),
+      database.collection('users').createIndex({ email: 1 }, { unique: true }),
+      database.collection('user_reset_tokens').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 },
+      ),
+      database.collection('user_reset_tokens').createIndex({ userId: 1 }),
+      database.collection('content_items').createIndex({ section: 1, subjectId: 1, status: 1, createdAt: -1 }),
+      database.collection('content_upload_sessions').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 },
+      ),
+      database.collection('content_upload_chunks').createIndex(
+        { uploadId: 1, index: 1 },
+        { unique: true },
+      ),
+      database.collection('content_upload_chunks').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 },
+      ),
     ])
   }
 
@@ -53,7 +72,12 @@ async function getDatabase() {
     globalForMongo.scienceMongoIndexesPromise = null
     throw error
   }
-  return { client, database, bucket: new GridFSBucket(database, { bucketName: 'lesson_pdfs' }) }
+  return {
+    client,
+    database,
+    bucket: new GridFSBucket(database, { bucketName: 'lesson_pdfs' }),
+    contentBucket: new GridFSBucket(database, { bucketName: 'course_content_pdfs' }),
+  }
 }
 
 module.exports = { getDatabase }

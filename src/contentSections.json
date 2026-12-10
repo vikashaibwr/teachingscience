@@ -1,0 +1,10 @@
+[
+  { "id": "home", "name": "Home" },
+  { "id": "library", "name": "Library" },
+  { "id": "dashboard", "name": "Dashboard" },
+  { "id": "teacher", "name": "AI Teacher" },
+  { "id": "lab", "name": "Simulation Lab" },
+  { "id": "quiz", "name": "Assessments" },
+  { "id": "question-bank", "name": "Question Bank" },
+  { "id": "revision", "name": "Revision" }
+]

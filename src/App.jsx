@@ -5,8 +5,10 @@ import {
   RotateCcw, Search, Send, Sparkles, Sun, Trophy, X, ZoomIn, ZoomOut
 } from 'lucide-react'
 import curriculum from './curriculum.json'
+import contentSections from './contentSections.json'
 import gravitationQuestions from './gravitationQuestions'
 import subjects from './subjects'
+import './account-content.css'
 
 const navItems = [
   ['home', 'Home', Home],
@@ -17,7 +19,10 @@ const navItems = [
   ['quiz', 'Assessments', Trophy],
   ['question-bank', 'Question Bank', BookOpen],
   ['revision', 'Revision', GraduationCap],
+  ['account', 'Account', CircleUserRound],
 ]
+
+const CONTENT_SECTION_IDS = new Set(contentSections.map(section => section.id))
 
 const quizData = {
   gravitation: [
@@ -76,14 +81,23 @@ async function readApiJson(response) {
   } catch {
     const contentType = response.headers.get('content-type') || ''
     if (!contentType.includes('application/json')) {
-      throw new Error('The admin API did not return JSON. Locally, use `npx vercel dev` instead of `npm run dev`, which only serves the frontend. On Vercel, confirm the API functions were deployed.')
+      throw new Error('The API did not return JSON. Locally, use `npx vercel dev` instead of `npm run dev`, which only serves the frontend. On Vercel, confirm the API functions were deployed.')
     }
-    throw new Error(`The admin API returned invalid JSON (${response.status}).`)
+    throw new Error(`The API returned invalid JSON (${response.status}).`)
   }
 }
 
+function getInitialPage() {
+  return ({
+    '/admin': 'admin',
+    '/login': 'account',
+    '/register': 'register',
+    '/reset-password': 'reset-password',
+  })[window.location.pathname] || 'home'
+}
+
 function App() {
-  const [page, setPage] = useState(() => window.location.pathname === '/admin' ? 'admin' : 'home')
+  const [page, setPage] = useState(getInitialPage)
   const [subjectId, setSubjectId] = useState('science1')
   const [sectionToOpen, setSectionToOpen] = useState('dashboard')
   const [chapterId, setChapterId] = useState('gravitation')
@@ -91,11 +105,25 @@ function App() {
   const [sidebar, setSidebar] = useState(false)
   const [dark, setDark] = useState(false)
   const [search, setSearch] = useState('')
+  const [account, setAccount] = useState(null)
+  const [adminSession, setAdminSession] = useState(false)
 
   useEffect(() => localStorage.setItem('science-progress', JSON.stringify(progress)), [progress])
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   }, [dark])
+  useEffect(() => {
+    let active = true
+    fetch('/api/auth/session', { credentials: 'same-origin' })
+      .then(readApiJson)
+      .then(result => { if (active) setAccount(result.authenticated ? result.account : null) })
+      .catch(() => {})
+    fetch('/api/admin/session', { credentials: 'same-origin' })
+      .then(readApiJson)
+      .then(result => { if (active) setAdminSession(Boolean(result.authenticated)) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
 
   const chapter = curriculum.chapters.find(c => c.id === chapterId) || curriculum.chapters[0]
   const subject = subjects.find(item => item.id === subjectId) || subjects.find(item => item.id === 'science1')
@@ -104,7 +132,7 @@ function App() {
   const navigate = (next) => {
     setPage(next)
     setSidebar(false)
-    if (window.location.pathname === '/admin' && next !== 'admin') {
+    if (window.location.pathname !== '/' && next !== 'admin') {
       window.history.replaceState(null, '', '/')
     }
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -140,9 +168,9 @@ function App() {
           <div className="progress-head"><span>Course progress</span><b>{Math.round(completed / 10 * 100)}%</b></div>
           <div className="track"><div style={{ width: `${completed * 10}%` }} /></div>
         </div>
-        <button className="profile">
+        <button className="profile" onClick={() => navigate('account')}>
           <span className="avatar"><CircleUserRound size={22} /></span>
-          <span><strong>Science Student</strong><small>Std X learner</small></span>
+          <span><strong>{account?.name || (adminSession ? 'Administrator' : 'Science Student')}</strong><small>{account?.role || (adminSession ? 'Admin' : 'Std X learner')}</small></span>
           <ChevronRight size={16} />
         </button>
       </aside>
@@ -174,7 +202,19 @@ function App() {
         {page === 'quiz' && (subjectHasContent ? <QuizPage chapter={chapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'question-bank' && (subjectHasContent ? <QuestionBankPage chapter={chapter} openChapter={openChapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'revision' && (subjectHasContent ? <RevisionPage openChapter={openChapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
-        {page === 'admin' && <AdminPage />}
+        {page === 'account' && <AccountPage account={account} adminSession={adminSession} setAccount={setAccount} setAdminSession={setAdminSession} navigate={navigate} />}
+        {page === 'register' && <RegistrationPage navigate={navigate} />}
+        {page === 'reset-password' && <PasswordSetupPage navigate={navigate} />}
+        {CONTENT_SECTION_IDS.has(page === 'chapter' ? 'library' : page) && (
+          <CourseContentPanel
+            key={`${page === 'chapter' ? 'library' : page}-${subjectId}`}
+            currentSection={page === 'chapter' ? 'library' : page}
+            currentSubject={subjectId}
+            account={account}
+            adminSession={adminSession}
+          />
+        )}
+        {page === 'admin' && <AdminPage onAdminSessionChange={setAdminSession} adminSession={adminSession} account={account} />}
       </main>
     </div>
   )
@@ -429,7 +469,534 @@ function ChapterPage({ chapter, openChapter, progress, setProgress, navigate, op
   )
 }
 
-function AdminPage() {
+function AccountPage({ account, adminSession, setAccount, setAdminSession, navigate }) {
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function signIn(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Sign-in failed.')
+      setAccount(result.account)
+      setPassword('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function signOut() {
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch(account?.role === 'admin' ? '/api/admin/logout' : '/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Sign-out failed.')
+      setAccount(null)
+      if (account?.role === 'admin') setAdminSession(false)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <div className="content account-page">
+    <PageHeading eyebrow="STUDENT & TEACHER ACCESS" title="Your account" text="Sign in to access your learning account or teacher content tools." />
+    {account
+      ? <section className="panel account-card">
+        <div><span className="eyebrow">SIGNED IN AS {account.role.toUpperCase()}</span><h2>{account.name}</h2><p>{account.email}</p></div>
+        <div className="account-actions">
+          {account.role === 'teacher' && <button className="primary" onClick={() => navigate('home')}>Open course tools</button>}
+          <button className="secondary" onClick={signOut} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'}</button>
+        </div>
+      </section>
+      : adminSession
+        ? <section className="panel account-card">
+          <div><span className="eyebrow">ADMINISTRATOR</span><h2>Admin session active</h2><p>Manage accounts and course content from the secure admin panel.</p></div>
+          <button className="primary" onClick={() => navigate('admin')}>Open admin panel</button>
+        </section>
+        : <form className="admin-login account-login panel" onSubmit={signIn}>
+          <label>Email<input type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required /></label>
+          <label>Password<input type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required /></label>
+          {error && <p className="admin-error" role="alert">{error}</p>}
+          <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          <p className="admin-help">Accounts are created by an administrator. If this is your first sign-in or you forgot your password, ask your administrator for a one-time setup link.</p>
+          <button className="text-button" type="button" onClick={() => navigate('register')}>How to register or reset a password</button>
+        </form>}
+    {error && account && <p className="admin-error" role="alert">{error}</p>}
+  </div>
+}
+
+function RegistrationPage({ navigate }) {
+  return <div className="content">
+    <PageHeading eyebrow="ACCOUNT SETUP" title="Register as a student or teacher" text="Accounts are created by the administrator to keep the learning platform restricted to invited users." />
+    <section className="subject-placeholder registration-info">
+      <span>INVITATION REQUIRED</span>
+      <h2>Ask the administrator to create your account.</h2>
+      <p>The administrator will give you a private, one-time setup link. It expires after 30 minutes and lets you choose your own password.</p>
+      <button className="primary" onClick={() => navigate('account')}>Go to sign in</button>
+    </section>
+  </div>
+}
+
+function PasswordSetupPage({ navigate }) {
+  const token = new URLSearchParams(window.location.search).get('token') || ''
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [complete, setComplete] = useState(false)
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    if (password !== confirmPassword) {
+      setError('The passwords do not match.')
+      return
+    }
+    setBusy(true)
+    try {
+      const response = await fetch('/api/auth/reset', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, password }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Password setup failed.')
+      setComplete(true)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <div className="content account-page">
+    <PageHeading eyebrow="SECURE ACCOUNT SETUP" title={complete ? 'Password saved' : 'Choose a password'} text={complete ? 'Your account is ready. Sign in with your email and new password.' : 'Use a private password with at least 12 characters. This one-time link expires after 30 minutes.'} />
+    {complete
+      ? <button className="primary" onClick={() => navigate('account')}>Go to sign in</button>
+      : !token
+        ? <p className="admin-error">This link is missing its setup token. Ask your administrator for a new link.</p>
+        : <form className="admin-login account-login panel" onSubmit={submit}>
+          <label>New password<input type="password" autoComplete="new-password" minLength={12} maxLength={128} value={password} onChange={event => setPassword(event.target.value)} required /></label>
+          <label>Confirm password<input type="password" autoComplete="new-password" minLength={12} maxLength={128} value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} required /></label>
+          {error && <p className="admin-error" role="alert">{error}</p>}
+          <button className="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Set password'}</button>
+        </form>}
+  </div>
+}
+
+function CourseContentPanel({ currentSection, currentSubject, account, adminSession }) {
+  const [section, setSection] = useState(currentSection)
+  const [subjectId, setSubjectId] = useState(currentSubject)
+  const [items, setItems] = useState([])
+  const [loadStatus, setLoadStatus] = useState('loading')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [mcqTitle, setMcqTitle] = useState('')
+  const [pdfTitle, setPdfTitle] = useState('')
+  const pdfInputRef = useRef(null)
+  const [mcqJson, setMcqJson] = useState('{\n  "questions": [\n    {\n      "question": "Write a question",\n      "options": ["Option A", "Option B", "Option C", "Option D"],\n      "correctIndex": 0,\n      "explanation": "Explain why this answer is correct."\n    }\n  ]\n}')
+  const [pdfFile, setPdfFile] = useState(null)
+  const [editingId, setEditingId] = useState('')
+  const [editingTitle, setEditingTitle] = useState('')
+  const [editingPayload, setEditingPayload] = useState('')
+  const [editingSection, setEditingSection] = useState('')
+  const [editingSubjectId, setEditingSubjectId] = useState('')
+  const canAuthor = account?.role === 'teacher' || account?.role === 'admin' || adminSession
+  const canManage = adminSession
+
+  async function loadItems() {
+    setLoadStatus('loading')
+    setError('')
+    setItems([])
+    try {
+      const params = new URLSearchParams({ section, subjectId })
+      if (canManage) params.set('all', '1')
+      const response = await fetch(`/api/content/items?${params}`, { credentials: 'same-origin' })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not load course content.')
+      setItems(result.items)
+      setLoadStatus('ready')
+    } catch (err) {
+      setError(err.message)
+      setLoadStatus('error')
+    }
+  }
+
+  useEffect(() => {
+    setSection(currentSection)
+    setSubjectId(currentSubject)
+  }, [currentSection, currentSubject])
+
+  useEffect(() => {
+    loadItems()
+  }, [section, subjectId, canManage])
+
+  async function uploadMcq(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      let payload
+      try {
+        payload = JSON.parse(mcqJson)
+      } catch {
+        throw new Error('MCQ content must be valid JSON.')
+      }
+      const response = await fetch('/api/content/items', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: mcqTitle, type: 'mcq', section, subjectId, payload }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not publish MCQ content.')
+      setItems(current => [result.item, ...current])
+      setMcqTitle('')
+      setMessage('MCQ content published.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function uploadPdf(event) {
+    event.preventDefault()
+    if (!pdfFile) {
+      setError('Choose a PDF file first.')
+      return
+    }
+    if (pdfFile.size > 25 * 1024 * 1024) {
+      setError('PDF files must be 25 MB or smaller.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    setMessage('Preparing PDF upload…')
+    try {
+      const startResponse = await fetch('/api/content/upload?action=start', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: pdfTitle, section, subjectId, fileName: pdfFile.name, fileSize: pdfFile.size }),
+      })
+      const upload = await readApiJson(startResponse)
+      if (!startResponse.ok) throw new Error(upload.error || 'Could not start PDF upload.')
+      const chunkCount = Math.ceil(pdfFile.size / upload.chunkSize)
+      for (let index = 0; index < chunkCount; index += 1) {
+        setMessage(`Uploading PDF · part ${index + 1} of ${chunkCount}`)
+        const chunk = await pdfFile.slice(index * upload.chunkSize, (index + 1) * upload.chunkSize).arrayBuffer()
+        const response = await fetch(`/api/content/upload?action=chunk&uploadId=${encodeURIComponent(upload.uploadId)}&index=${index}`, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: chunk,
+        })
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || `Could not upload PDF part ${index + 1}.`)
+      }
+      setMessage('Validating and publishing PDF…')
+      const completeResponse = await fetch('/api/content/upload?action=complete', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uploadId: upload.uploadId }),
+      })
+      const result = await readApiJson(completeResponse)
+      if (!completeResponse.ok) throw new Error(result.error || 'Could not publish PDF.')
+      setItems(current => [result.item, ...current])
+      setPdfFile(null)
+      setPdfTitle('')
+      if (pdfInputRef.current) pdfInputRef.current.value = ''
+      setMessage('PDF published.')
+    } catch (err) {
+      setMessage('')
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function startEditing(item) {
+    setEditingId(item.id)
+    setEditingTitle(item.title)
+    setEditingPayload(item.type === 'mcq' ? JSON.stringify(item.payload, null, 2) : '')
+    setEditingSection(item.section)
+    setEditingSubjectId(item.subjectId)
+    setError('')
+  }
+
+  async function saveContent(item) {
+    setBusy(true)
+    setError('')
+    try {
+      const body = {
+        id: item.id,
+        title: editingTitle,
+        section: editingSection,
+        subjectId: editingSubjectId,
+      }
+      if (item.type === 'mcq') {
+        try {
+          body.payload = JSON.parse(editingPayload)
+        } catch {
+          throw new Error('MCQ content must be valid JSON.')
+        }
+      }
+      const response = await fetch('/api/content/items', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not update content.')
+      setItems(current => current.map(existing => existing.id === item.id ? result.item : existing)
+        .filter(existing => existing.section === section && existing.subjectId === subjectId))
+      setEditingId('')
+      setMessage('Content updated.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteContent(item) {
+    if (!window.confirm(`Delete “${item.title}”? This cannot be undone.`)) return
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/content/items', {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not delete content.')
+      setItems(current => current.filter(existing => existing.id !== item.id))
+      setMessage('Content deleted.')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className="content-course-panel">
+    <div className="section-head content-course-heading">
+      <div><span className="eyebrow">COURSE CONTENT</span><h2>Learning materials</h2></div>
+      <button className="secondary" onClick={loadItems} disabled={loadStatus === 'loading'}>Refresh</button>
+    </div>
+    <div className="panel content-filter-row">
+      <label>Section<select value={section} onChange={event => setSection(event.target.value)}>
+        {contentSections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      <label>Subject<select value={subjectId} onChange={event => setSubjectId(event.target.value)}>
+        {subjects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+    </div>
+    {canAuthor && <div className="content-author-tools">
+      <h3>Upload course content</h3>
+      <p className="admin-help">{canManage ? 'As admin, you can publish, edit, and delete course materials.' : 'Teacher uploads are published immediately and are available in the selected section and subject.'}</p>
+      <form className="panel content-upload-form" onSubmit={uploadMcq}>
+        <label>MCQ title<input value={mcqTitle} onChange={event => setMcqTitle(event.target.value)} maxLength={160} required placeholder="e.g. Gravitation practice" /></label>
+        <label>MCQ JSON<textarea value={mcqJson} onChange={event => setMcqJson(event.target.value)} required /></label>
+        <button className="primary" type="submit" disabled={busy}>{busy ? 'Publishing…' : 'Publish MCQ JSON'}</button>
+      </form>
+      <form className="panel content-upload-form" onSubmit={uploadPdf}>
+        <label>PDF title<input value={pdfTitle} onChange={event => setPdfTitle(event.target.value)} maxLength={160} required placeholder="e.g. Gravitation lesson notes" /></label>
+        <label>PDF file<input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" onChange={event => setPdfFile(event.target.files?.[0] || null)} required /></label>
+        <p className="admin-help">PDFs upload in 1 MB parts. Maximum 25 MB and 100 pages. Scanned PDFs can be uploaded but are not OCR'd.</p>
+        <button className="primary" type="submit" disabled={busy || !pdfFile}>{busy ? message || 'Uploading…' : 'Publish PDF'}</button>
+      </form>
+    </div>}
+    {message && <p className="admin-message" role="status">{message}</p>}
+    {error && <p className="admin-error" role="alert">{error}</p>}
+    {loadStatus === 'loading' && <p className="admin-help">Loading course content…</p>}
+    {loadStatus === 'error' && <p className="admin-error">Course content could not be loaded. Use Refresh to try again.</p>}
+    {loadStatus === 'ready' && !items.length && <p className="admin-empty">No extra course materials have been published for this section and subject.</p>}
+    {items.map(item => <article className="panel published-content-item" key={item.id}>
+      {editingId === item.id
+        ? <div className="content-edit-form">
+          <label>Title<input value={editingTitle} onChange={event => setEditingTitle(event.target.value)} maxLength={160} /></label>
+          <label>Section<select value={editingSection} onChange={event => setEditingSection(event.target.value)}>{contentSections.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
+          <label>Subject<select value={editingSubjectId} onChange={event => setEditingSubjectId(event.target.value)}>{subjects.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
+          {item.type === 'mcq' && <label>MCQ JSON<textarea value={editingPayload} onChange={event => setEditingPayload(event.target.value)} /></label>}
+          <div className="content-item-actions">
+            <button className="secondary" onClick={() => setEditingId('')} disabled={busy}>Cancel</button>
+            <button className="primary" onClick={() => saveContent(item)} disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+          </div>
+        </div>
+        : <>
+          <div className="content-item-heading"><div><span className="eyebrow">{item.type === 'pdf' ? 'PDF RESOURCE' : 'MCQ PRACTICE'}</span><h3>{item.title}</h3><small>{item.authorName ? `Uploaded by ${item.authorName}` : ''}</small></div>
+            {canManage && <div className="content-item-actions"><button className="secondary" onClick={() => startEditing(item)} disabled={busy}>Edit</button><button className="admin-danger" onClick={() => deleteContent(item)} disabled={busy}>Delete</button></div>}
+          </div>
+          {item.type === 'pdf' && <iframe className="course-pdf-frame" src={item.fileUrl} title={item.title} />}
+          {item.type === 'mcq' && <PublishedMcq item={item} />}
+        </>}
+    </article>)}
+  </section>
+}
+
+function PublishedMcq({ item }) {
+  const [answers, setAnswers] = useState({})
+  return <div className="published-mcq-list">
+    {item.payload.questions.map((question, index) => {
+      const selected = answers[index]
+      return <section className="published-mcq-question" key={`${index}-${question.question}`}>
+        <h4>{index + 1}. {question.question}</h4>
+        <div className="published-mcq-options">
+          {question.options.map((option, optionIndex) => (
+            <button
+              key={`${optionIndex}-${option}`}
+              disabled={selected !== undefined}
+              className={selected === undefined ? '' : optionIndex === question.correctIndex ? 'correct' : selected === optionIndex ? 'incorrect' : ''}
+              onClick={() => setAnswers(current => ({ ...current, [index]: optionIndex }))}
+            >{option}</button>
+          ))}
+        </div>
+        {selected !== undefined && <p className={selected === question.correctIndex ? 'mcq-correct-answer' : 'mcq-incorrect-answer'}>
+          {selected === question.correctIndex ? 'Correct.' : `Answer: ${question.options[question.correctIndex]}.`}
+          {question.explanation ? ` ${question.explanation}` : ''}
+        </p>}
+      </section>
+    })}
+  </div>
+}
+
+function AdminAccountsPanel() {
+  const [users, setUsers] = useState([])
+  const [status, setStatus] = useState('loading')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState('student')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [setupLink, setSetupLink] = useState('')
+  const [message, setMessage] = useState('')
+
+  async function loadUsers() {
+    setStatus('loading')
+    setError('')
+    try {
+      const response = await fetch('/api/admin/users', { credentials: 'same-origin' })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not load accounts.')
+      setUsers(result.users)
+      setStatus('ready')
+    } catch (err) {
+      setError(err.message)
+      setStatus('error')
+    }
+  }
+
+  useEffect(() => { loadUsers() }, [])
+
+  async function createAccount(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setMessage('')
+    setSetupLink('')
+    try {
+      const response = await fetch('/api/admin/users', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, role }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not create account.')
+      setUsers(current => [result.user, ...current])
+      setSetupLink(`${window.location.origin}${result.setupPath}`)
+      setMessage('Account created. Copy and share the one-time setup link now.')
+      setName('')
+      setEmail('')
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resetAccount(user) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    setSetupLink('')
+    try {
+      const response = await fetch('/api/admin/users/reset', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not create a reset link.')
+      setSetupLink(`${window.location.origin}${result.resetPath}`)
+      setMessage(`One-time reset link created for ${user.name}. It expires in 30 minutes.`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(setupLink)
+      setMessage('Setup link copied.')
+    } catch {
+      setError('Clipboard access failed. Select and copy the link manually.')
+    }
+  }
+
+  return <section className="admin-users-panel">
+    <div className="admin-review-head"><div><span className="eyebrow">ACCOUNT MANAGEMENT</span><h2>Students and teachers</h2><p>Create accounts and issue one-time setup or reset links.</p></div>
+      <button className="secondary" onClick={loadUsers} disabled={status === 'loading'}>Refresh accounts</button></div>
+    <form className="panel content-upload-form" onSubmit={createAccount}>
+      <label>Full name<input value={name} onChange={event => setName(event.target.value)} required maxLength={100} /></label>
+      <label>Email<input type="email" value={email} onChange={event => setEmail(event.target.value)} required maxLength={254} /></label>
+      <label>Account role<select value={role} onChange={event => setRole(event.target.value)}><option value="student">Student</option><option value="teacher">Teacher</option></select></label>
+      <button className="primary" type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create account'}</button>
+    </form>
+    {message && <p className="admin-message" role="status">{message}</p>}
+    {setupLink && <div className="panel reset-link-box"><label>One-time link<input readOnly value={setupLink} onFocus={event => event.target.select()} /></label><button className="secondary" onClick={copyLink}>Copy link</button></div>}
+    {error && <p className="admin-error" role="alert">{error}</p>}
+    {status === 'loading' && <p className="admin-help">Loading accounts…</p>}
+    {status === 'error' && <p className="admin-error">Accounts could not be loaded. Use Refresh accounts to try again.</p>}
+    {status === 'ready' && !users.length && <p className="admin-empty">No student or teacher accounts have been created.</p>}
+    {users.map(user => <article className="panel admin-user-row" key={user.id}>
+      <div><strong>{user.name}</strong><span>{user.email}</span><small>{user.role} · {user.status}</small></div>
+      <button className="secondary" onClick={() => resetAccount(user)} disabled={busy}>{user.status === 'pending' ? 'Create setup link' : 'Reset password'}</button>
+    </article>)}
+  </section>
+}
+
+function AdminPage({ onAdminSessionChange, adminSession, account }) {
   const [authStatus, setAuthStatus] = useState('checking')
   const [authError, setAuthError] = useState('')
   const [username, setUsername] = useState('')
@@ -459,7 +1026,11 @@ function AdminPage() {
         if (!response.ok) throw new Error(result.error || 'Could not check admin sign-in.')
         return result
       })
-      .then(result => { if (active) setAuthStatus(result.authenticated ? 'signed-in' : 'signed-out') })
+      .then(result => {
+        if (!active) return
+        setAuthStatus(result.authenticated ? 'signed-in' : 'signed-out')
+        onAdminSessionChange(Boolean(result.authenticated))
+      })
       .catch(err => {
         if (active) {
           setAuthStatus('error')
@@ -549,6 +1120,7 @@ function AdminPage() {
       })
       setPassword('')
       setAuthStatus('signed-in')
+      onAdminSessionChange(true)
     } catch (err) {
       setAuthError(err.message)
     } finally {
@@ -562,6 +1134,7 @@ function AdminPage() {
     try {
       await requestJson('/api/admin/logout', { method: 'POST' })
       setAuthStatus('signed-out')
+      onAdminSessionChange(false)
       setDrafts([])
       setSelectedDraftId('')
     } catch (err) {
@@ -755,6 +1328,13 @@ function AdminPage() {
       <PageHeading eyebrow="SECURE ADMINISTRATION" title="Manage Learn page text" text="Upload a text-based PDF export, review each extracted page, map it to a chapter page, and publish." />
       <button className="secondary" onClick={signOut} disabled={busy}>Sign out</button>
     </div>
+    <AdminAccountsPanel />
+    <CourseContentPanel
+      currentSection="home"
+      currentSubject="science1"
+      account={account || { name: 'Administrator', role: 'admin' }}
+      adminSession={adminSession}
+    />
     <div className="panel admin-upload">
       <label>Chapter
         <select value={chapterId} disabled={busy} onChange={event => { setChapterId(event.target.value); setMessage(''); setError('') }}>

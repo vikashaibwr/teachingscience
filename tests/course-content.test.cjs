@@ -1,0 +1,126 @@
+const { after, before, test } = require('node:test')
+const assert = require('node:assert/strict')
+const auth = require('../api/_lib/auth.cjs')
+const databaseModule = require('../api/_lib/database.cjs')
+const { normalizeMcqPayload, validateMcqPayload } = require('../api/_lib/course-content.cjs')
+
+const originalEnvironment = {
+  ADMIN_USERNAME: process.env.ADMIN_USERNAME,
+  ADMIN_SESSION_SECRET: process.env.ADMIN_SESSION_SECRET,
+}
+const originalGetDatabase = databaseModule.getDatabase
+const savedItems = []
+const accounts = new Map()
+let nextAccount
+
+const itemCollection = {
+  async insertOne(item) {
+    savedItems.push(item)
+  },
+  find() {
+    return { sort() { return this }, async toArray() { return savedItems } }
+  },
+}
+const usersCollection = {
+  async findOne(filter) {
+    return accounts.get(filter._id) || null
+  },
+}
+
+databaseModule.getDatabase = async () => ({
+  database: {
+    collection(name) {
+      if (name === 'users') return usersCollection
+      if (name === 'content_items') return itemCollection
+      throw new Error(`Unexpected collection: ${name}`)
+    },
+  },
+})
+const handler = require('../api/content/items.js')
+
+before(() => {
+  process.env.ADMIN_USERNAME = 'course-admin'
+  process.env.ADMIN_SESSION_SECRET = 'course-test-secret-that-is-long-enough'
+})
+
+after(() => {
+  databaseModule.getDatabase = originalGetDatabase
+  for (const [key, value] of Object.entries(originalEnvironment)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+})
+
+async function callApi({ body, cookie, method = 'POST', url = '/api/content/items' } = {}) {
+  const headers = { host: 'science.test', origin: 'https://science.test' }
+  if (cookie) headers.cookie = cookie
+  const req = { method, url, headers, body }
+  const res = {
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value },
+    end(value) { this.body = value },
+  }
+  await handler(req, res)
+  return { status: res.statusCode, body: JSON.parse(res.body) }
+}
+
+test('MCQ validation rejects incorrect answer indexes and empty question sets', () => {
+  assert.throws(() => validateMcqPayload({ questions: [] }), /1 to 100 questions/)
+  assert.throws(() => validateMcqPayload({
+    questions: [{ question: 'Question?', options: ['A', 'B'], correctIndex: 2 }],
+  }), /invalid correctIndex/)
+})
+
+test('MCQ normalization keeps only validated fields and trims answer text', () => {
+  const normalized = normalizeMcqPayload({
+    unrelated: 'discarded',
+    questions: [{
+      question: '  Question?  ',
+      options: [' A ', ' B '],
+      correctIndex: 1,
+      explanation: ' Why. ',
+      ignored: 'discarded',
+    }],
+  })
+  assert.deepEqual(normalized, {
+    questions: [{
+      question: 'Question?',
+      options: ['A', 'B'],
+      correctIndex: 1,
+      explanation: 'Why.',
+    }],
+  })
+})
+
+test('teachers can publish validated MCQs and students cannot author content', async () => {
+  savedItems.length = 0
+  accounts.clear()
+  const teacher = { _id: 'teacher-1', name: 'Teacher', email: 'teacher@example.test', role: 'teacher', status: 'active', sessionVersion: 0 }
+  accounts.set(teacher._id, teacher)
+  const teacherCookie = auth.createUserSessionCookie(teacher).split(';')[0]
+  const content = {
+    title: 'Gravity practice',
+    section: 'question-bank',
+    subjectId: 'science1',
+    type: 'mcq',
+    payload: {
+      questions: [{
+        question: 'Which force attracts objects toward Earth?',
+        options: ['Gravity', 'Friction'],
+        correctIndex: 0,
+        explanation: 'Gravity attracts masses.',
+      }],
+    },
+  }
+  const created = await callApi({ body: content, cookie: teacherCookie })
+  assert.equal(created.status, 201)
+  assert.equal(savedItems[0].status, 'published')
+  assert.equal(created.body.item.payload.questions[0].correctIndex, 0)
+
+  const student = { ...teacher, _id: 'student-1', role: 'student' }
+  accounts.set(student._id, student)
+  const studentCookie = auth.createUserSessionCookie(student).split(';')[0]
+  const forbidden = await callApi({ body: content, cookie: studentCookie })
+  assert.equal(forbidden.status, 403)
+  assert.equal(savedItems.length, 1)
+})

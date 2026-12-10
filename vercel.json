@@ -2,11 +2,26 @@
   "functions": {
     "api/admin/upload.js": {
       "maxDuration": 60
+    },
+    "api/content/upload.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
     {
       "source": "/admin",
+      "destination": "/"
+    },
+    {
+      "source": "/login",
+      "destination": "/"
+    },
+    {
+      "source": "/register",
+      "destination": "/"
+    },
+    {
+      "source": "/reset-password",
       "destination": "/"
     }
   ]

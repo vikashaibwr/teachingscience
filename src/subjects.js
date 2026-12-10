@@ -1,17 +1,3 @@
-const subjects = [
-  { id: 'hindi', name: 'Hindi', description: 'Hindi language and literature' },
-  { id: 'english', name: 'English', description: 'English language and literature' },
-  { id: 'marathi', name: 'Marathi', description: 'Marathi language and literature' },
-  { id: 'math1', name: 'Mathematics 1', description: 'Mathematics Part 1' },
-  { id: 'math2', name: 'Mathematics 2', description: 'Mathematics Part 2' },
-  { id: 'science1', name: 'Science 1', description: 'Science & Technology — Part 1', available: true },
-  { id: 'science2', name: 'Science 2', description: 'Science & Technology — Part 2' },
-  { id: 'history', name: 'History', description: 'History and historical studies' },
-  { id: 'civics', name: 'Civics', description: 'Civics and political science' },
-  { id: 'geography', name: 'Geography', description: 'Geography and environmental studies' },
-  { id: 'hindi-grammar', name: 'Hindi Grammar', description: 'Hindi grammar and writing' },
-  { id: 'english-grammar', name: 'English Grammar', description: 'English grammar and writing' },
-  { id: 'marathi-grammar', name: 'Marathi Grammar', description: 'Marathi grammar and writing' },
-]
+import subjects from './subjects.json'
 
 export default subjects
