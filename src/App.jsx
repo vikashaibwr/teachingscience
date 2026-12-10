@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Atom, BookOpen, Check, ChevronRight, CircleUserRound, FlaskConical,
-  GraduationCap, Home, Languages, LayoutDashboard, LockKeyhole, Menu, Moon, Play,
+  GraduationCap, Home, Languages, LayoutDashboard, Menu, Moon, Play,
   RotateCcw, Search, Send, Sparkles, Sun, Trophy, X, ZoomIn, ZoomOut
 } from 'lucide-react'
 import curriculum from './curriculum.json'
+import gravitationQuestions from './gravitationQuestions'
+import subjects from './subjects'
 
 const navItems = [
   ['home', 'Home', Home],
@@ -13,8 +15,8 @@ const navItems = [
   ['teacher', 'AI Teacher', Sparkles],
   ['lab', 'Simulation Lab', FlaskConical],
   ['quiz', 'Assessments', Trophy],
+  ['question-bank', 'Question Bank', BookOpen],
   ['revision', 'Revision', GraduationCap],
-  ['admin', 'Admin panel', LockKeyhole],
 ]
 
 const quizData = {
@@ -68,8 +70,21 @@ function readProgress() {
   try { return JSON.parse(localStorage.getItem('science-progress')) || {} } catch { return {} }
 }
 
+async function readApiJson(response) {
+  try {
+    return await response.json()
+  } catch {
+    const contentType = response.headers.get('content-type') || ''
+    if (!contentType.includes('application/json')) {
+      throw new Error('The admin API did not return JSON. Locally, use `npx vercel dev` instead of `npm run dev`, which only serves the frontend. On Vercel, confirm the API functions were deployed.')
+    }
+    throw new Error(`The admin API returned invalid JSON (${response.status}).`)
+  }
+}
+
 function App() {
-  const [page, setPage] = useState('home')
+  const [page, setPage] = useState(() => window.location.pathname === '/admin' ? 'admin' : 'home')
+  const [subjectId, setSubjectId] = useState('science1')
   const [chapterId, setChapterId] = useState('gravitation')
   const [progress, setProgress] = useState(readProgress)
   const [sidebar, setSidebar] = useState(false)
@@ -82,16 +97,26 @@ function App() {
   }, [dark])
 
   const chapter = curriculum.chapters.find(c => c.id === chapterId) || curriculum.chapters[0]
+  const subject = subjects.find(item => item.id === subjectId) || subjects.find(item => item.id === 'science1')
+  const subjectHasContent = subject.id === 'science1'
   const completed = Object.values(progress).filter(Boolean).length
-  const navigate = (next) => { setPage(next); setSidebar(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const navigate = (next) => {
+    setPage(next)
+    setSidebar(false)
+    if (window.location.pathname === '/admin' && next !== 'admin') {
+      window.history.replaceState(null, '', '/')
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
   const openChapter = (id) => { setChapterId(id); navigate('chapter') }
+  const openSubject = (id) => { setSubjectId(id); navigate('subject') }
 
   return (
     <div className="app-shell">
       <aside className={`sidebar ${sidebar ? 'open' : ''}`}>
         <button className="brand" onClick={() => navigate('home')}>
           <span className="brand-mark"><Atom size={21} /></span>
-          <span><strong>Science<span>X</span></strong><small>Interactive textbook</small></span>
+          <span><strong>Science<span>X</span></strong><small>Learning platform</small></span>
         </button>
         <nav>
           <p className="nav-label">LEARNING</p>
@@ -118,39 +143,42 @@ function App() {
           <button className="icon-button menu-button" onClick={() => setSidebar(true)}><Menu size={20} /></button>
           <div className="global-search">
             <Search size={17} />
-            <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && navigate('library')} placeholder="Search chapters and concepts..." />
+            <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && navigate('library')} placeholder="Search subjects and chapters..." />
             <kbd>⌘ K</kbd>
           </div>
           <div className="top-actions">
             <button className="icon-button" onClick={() => setDark(v => !v)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
-            <button className="continue-button" onClick={() => openChapter(chapter.id)}><Play size={15} fill="currentColor" /> Continue</button>
+            <button className="continue-button" onClick={() => subjectHasContent ? openChapter(chapter.id) : navigate('subject')}><Play size={15} fill="currentColor" /> Continue</button>
           </div>
         </header>
 
-        {page === 'home' && <HomePage openChapter={openChapter} completed={completed} navigate={navigate} />}
-        {page === 'library' && <LibraryPage openChapter={openChapter} search={search} setSearch={setSearch} />}
-        {page === 'dashboard' && <DashboardPage openChapter={openChapter} progress={progress} completed={completed} />}
-        {page === 'chapter' && <ChapterPage key={chapter.id} chapter={chapter} openChapter={openChapter} progress={progress} setProgress={setProgress} navigate={navigate} />}
-        {page === 'teacher' && <TeacherPage chapter={chapter} />}
-        {page === 'lab' && <LabPage />}
-        {page === 'quiz' && <QuizPage chapter={chapter} />}
-        {page === 'revision' && <RevisionPage openChapter={openChapter} />}
+        {page === 'home' && <HomePage completed={completed} navigate={navigate} subjects={subjects} openSubject={openSubject} />}
+        {page === 'library' && <LibraryPage subjects={subjects} search={search} setSearch={setSearch} openSubject={openSubject} />}
+        {page === 'subject' && <SubjectPage subject={subject} navigate={navigate} openChapter={openChapter} />}
+        {page !== 'home' && page !== 'library' && page !== 'subject' && <CourseContext subject={subject} navigate={navigate} />}
+        {page === 'dashboard' && (subjectHasContent ? <DashboardPage openChapter={openChapter} progress={progress} completed={completed} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'chapter' && subjectHasContent && <ChapterPage key={chapter.id} chapter={chapter} openChapter={openChapter} progress={progress} setProgress={setProgress} navigate={navigate} />}
+        {page === 'teacher' && (subjectHasContent ? <TeacherPage chapter={chapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'lab' && (subjectHasContent ? <LabPage /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'quiz' && (subjectHasContent ? <QuizPage chapter={chapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'question-bank' && (subjectHasContent ? <QuestionBankPage chapter={chapter} openChapter={openChapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'revision' && (subjectHasContent ? <RevisionPage openChapter={openChapter} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'admin' && <AdminPage />}
       </main>
     </div>
   )
 }
 
-function HomePage({ openChapter, completed, navigate }) {
+function HomePage({ completed, navigate, subjects, openSubject }) {
   return (
     <div className="content">
       <section className="hero">
         <div>
-          <span className="eyebrow"><Sparkles size={14} /> YOUR SCIENCE COMPANION</span>
-          <h1>Learn Science.<br /><em>Understand the world.</em></h1>
-          <p>Explore every chapter of your Standard X textbook with visual explanations, focused practice and a personal AI teacher.</p>
+          <span className="eyebrow"><Sparkles size={14} /> YOUR LEARNING COMPANION</span>
+          <h1>Learn every subject.<br /><em>Understand the world.</em></h1>
+          <p>Choose a subject, explore its chapters, and learn with focused practice and interactive lessons.</p>
           <div className="hero-actions">
-            <button className="primary" onClick={() => openChapter('gravitation')}>Start learning <ChevronRight size={17} /></button>
+            <button className="primary" onClick={() => navigate('library')}>Explore subjects <ChevronRight size={17} /></button>
             <button className="secondary" onClick={() => navigate('lab')}>Open simulation lab</button>
           </div>
         </div>
@@ -164,13 +192,12 @@ function HomePage({ openChapter, completed, navigate }) {
       </section>
 
       <section className="section-head">
-        <div><span className="eyebrow">COURSE CONTENT</span><h2>Explore chapters</h2></div>
-        <button className="text-button" onClick={() => navigate('library')}>View all <ChevronRight size={16} /></button>
+        <div><span className="eyebrow">COURSE CONTENT</span><h2>Explore subjects</h2></div>
+        <button className="text-button" onClick={() => navigate('library')}>View all subjects <ChevronRight size={16} /></button>
       </section>
-      <div className="chapter-grid">
-        {curriculum.chapters.slice(0, 6).map((c, i) => (
-          <ChapterCard key={c.id} chapter={c} index={i} openChapter={openChapter} />
-        ))}
+      <p className="subject-intro">Select a subject to see its chapters. Science 1 is ready; more subject content can be added later.</p>
+      <div className="subject-grid">
+        {subjects.map((item, index) => <SubjectCard key={item.id} subject={item} index={index} openSubject={openSubject} />)}
       </div>
     </div>
   )
@@ -190,33 +217,86 @@ function ChapterCard({ chapter, index, openChapter }) {
   )
 }
 
+function SubjectCard({ subject, index, openSubject }) {
+  const ready = !!subject.available
+  return (
+    <button className={`subject-card ${ready ? 'ready' : ''}`} onClick={() => openSubject(subject.id)}>
+      <span className="subject-card-icon"><BookOpen size={20} /></span>
+      <span className="subject-card-number">SUBJECT {String(index + 1).padStart(2, '0')}</span>
+      <strong>{subject.name}</strong>
+      <small>{subject.description}</small>
+      <span className={`subject-status ${ready ? 'available' : ''}`}>{ready ? 'CONTENT AVAILABLE' : 'COMING SOON'}</span>
+    </button>
+  )
+}
+
 function ZapIcon(props) { return <Sparkles {...props} /> }
 function ThermometerIcon(props) { return <Atom {...props} /> }
 function SunIcon(props) { return <Sun {...props} /> }
 
-function LibraryPage({ openChapter, search, setSearch }) {
+function LibraryPage({ subjects, search, setSearch, openSubject }) {
   const query = search.trim().toLowerCase()
-  const chapters = curriculum.chapters.filter(c =>
-    !query || c.title.toLowerCase().includes(query) || c.subtitle.toLowerCase().includes(query) ||
-    c.objectives.some(o => o.toLowerCase().includes(query))
+  const filteredSubjects = subjects.filter(subject =>
+    !query || `${subject.name} ${subject.description}`.toLowerCase().includes(query) ||
+    (subject.id === 'science1' && curriculum.chapters.some(chapter =>
+      `${chapter.title} ${chapter.subtitle} ${chapter.objectives.join(' ')}`.toLowerCase().includes(query)
+    ))
   )
   return (
     <div className="content">
-      <PageHeading eyebrow="TEXTBOOK" title="Book Library" text="Standard X · Science & Technology — Part 1" />
+      <PageHeading eyebrow="COURSE CONTENT" title="Explore subjects" text="Choose a subject to browse its chapters and learning materials." />
       <div className="library-tools">
-        <div className="inline-search"><Search size={18} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search the book..." /></div>
-        <span>{chapters.length} chapters</span>
+        <div className="inline-search"><Search size={18} /><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search subjects and chapters..." /></div>
+        <span>{filteredSubjects.length} of {subjects.length} subjects</span>
       </div>
-      <div className="library-list">
-        {chapters.map(c => (
-          <button className="library-row" key={c.id} onClick={() => openChapter(c.id)}>
-            <span className="row-number" style={{ background: `${c.accent}18`, color: c.accent }}>{String(c.number).padStart(2, '0')}</span>
-            <span className="row-main"><small>CHAPTER {c.number}</small><strong>{c.title}</strong><p>{c.subtitle}</p></span>
-            <span className="row-pages">Pages {c.pageStart}–{c.pageStart + c.pages.length - 1}</span>
-            <ChevronRight size={18} />
-          </button>
-        ))}
+      <div className="subject-grid">
+        {filteredSubjects.map((subject, index) => <SubjectCard key={subject.id} subject={subject} index={subjects.indexOf(subject)} openSubject={openSubject} />)}
+        {filteredSubjects.length === 0 && <p className="subject-intro">No subjects match that search.</p>}
       </div>
+    </div>
+  )
+}
+
+function SubjectPage({ subject, navigate, openChapter }) {
+  const hasContent = subject.id === 'science1'
+  return (
+    <div className="content">
+      <button className="back-library" onClick={() => navigate('library')}>← All subjects</button>
+      <PageHeading
+        eyebrow="COURSE CONTENT"
+        title={hasContent ? 'Explore chapters' : `${subject.name} chapters`}
+        text={hasContent ? `${subject.name} · ${subject.description}` : `${subject.description} · Subject content will be added later.`}
+      />
+      {hasContent
+        ? <div className="chapter-grid">{curriculum.chapters.map((chapter, index) => <ChapterCard key={chapter.id} chapter={chapter} index={index} openChapter={openChapter} />)}</div>
+        : <section className="subject-placeholder">
+          <span>CONTENT COMING SOON</span>
+          <h2>{subject.name} chapters will be added later.</h2>
+          <p>This subject is ready for its chapter list and learning materials.</p>
+          <button className="secondary" onClick={() => navigate('library')}>Explore all subjects <ChevronRight size={16} /></button>
+        </section>}
+    </div>
+  )
+}
+
+function CourseContext({ subject, navigate }) {
+  return (
+    <div className="course-context">
+      <span>COURSE CONTENT</span>
+      <button onClick={() => navigate('library')}>Explore subjects</button>
+      <ChevronRight size={14} />
+      <strong>{subject.name}</strong>
+      <button onClick={() => navigate('subject')}>Explore chapters</button>
+    </div>
+  )
+}
+
+function SubjectComingSoon({ subject, navigate }) {
+  return (
+    <div className="content">
+      <PageHeading eyebrow="COURSE CONTENT" title={`${subject.name} content coming soon`} text="This subject has been added to the course structure. Its chapters and lessons can be added when the content is ready." />
+      <button className="secondary" onClick={() => navigate('subject')}>Explore chapters <ChevronRight size={16} /></button>
+      <button className="text-button subject-back-button" onClick={() => navigate('library')}>Explore all subjects</button>
     </div>
   )
 }
@@ -328,7 +408,12 @@ function AdminPage() {
   const [drafts, setDrafts] = useState([])
   const [selectedDraftId, setSelectedDraftId] = useState('')
   const [draftPages, setDraftPages] = useState([])
+  const [publishedPages, setPublishedPages] = useState([])
+  const [publishedStatus, setPublishedStatus] = useState('idle')
+  const [editingPageIndex, setEditingPageIndex] = useState(null)
+  const [publishedText, setPublishedText] = useState('')
   const [file, setFile] = useState(null)
+  const fileInputRef = useRef(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -340,7 +425,7 @@ function AdminPage() {
     let active = true
     fetch('/api/admin/session', { credentials: 'same-origin' })
       .then(async response => {
-        const result = await response.json()
+        const result = await readApiJson(response)
         if (!response.ok) throw new Error(result.error || 'Could not check admin sign-in.')
         return result
       })
@@ -372,7 +457,7 @@ function AdminPage() {
     setSelectedDraftId('')
     fetch(`/api/admin/drafts?chapterId=${encodeURIComponent(chapterId)}`, { credentials: 'same-origin' })
       .then(async response => {
-        const result = await response.json()
+        const result = await readApiJson(response)
         if (!response.ok) throw new Error(result.error || 'Could not load saved drafts.')
         return result.drafts
       })
@@ -385,14 +470,39 @@ function AdminPage() {
     return () => { active = false }
   }, [authStatus, chapterId])
 
+  useEffect(() => {
+    if (authStatus !== 'signed-in') {
+      setPublishedPages([])
+      setPublishedStatus('idle')
+      return
+    }
+
+    let active = true
+    setPublishedStatus('loading')
+    setEditingPageIndex(null)
+    setError('')
+    fetch(`/api/admin/content?chapterId=${encodeURIComponent(chapterId)}`, { credentials: 'same-origin' })
+      .then(async response => {
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || 'Could not load published pages.')
+        return result.pages
+      })
+      .then(pages => {
+        if (!active) return
+        setPublishedPages(pages)
+        setPublishedStatus('ready')
+      })
+      .catch(err => {
+        if (!active) return
+        setPublishedStatus('error')
+        setError(err.message)
+      })
+    return () => { active = false }
+  }, [authStatus, chapterId])
+
   async function requestJson(url, options = {}) {
     const response = await fetch(url, { credentials: 'same-origin', ...options })
-    let result
-    try {
-      result = await response.json()
-    } catch {
-      throw new Error(`The server returned an invalid response (${response.status}).`)
-    }
+    const result = await readApiJson(response)
     if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`)
     return result
   }
@@ -468,6 +578,7 @@ function AdminPage() {
       setDrafts(items => [result.draft, ...items.filter(item => item.id !== result.draft.id)])
       setSelectedDraftId(result.draft.id)
       setFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
       setMessage('PDF uploaded. Review the extracted text and page mapping before publishing.')
     } catch (err) {
       setMessage('')
@@ -507,6 +618,7 @@ function AdminPage() {
       const remaining = drafts.filter(item => item.id !== selectedDraftId)
       setDrafts(remaining)
       setSelectedDraftId(remaining[0]?.id || '')
+      await refreshPublishedPages()
       setMessage(`${result.published} page${result.published === 1 ? '' : 's'} published to Learn.`)
     } catch (err) {
       setError(err.message)
@@ -531,12 +643,69 @@ function AdminPage() {
     }
   }
 
+  async function refreshPublishedPages() {
+    setPublishedStatus('loading')
+    setError('')
+    try {
+      const result = await requestJson(`/api/admin/content?chapterId=${encodeURIComponent(chapterId)}`)
+      setPublishedPages(result.pages)
+      setPublishedStatus('ready')
+    } catch (err) {
+      setPublishedStatus('error')
+      setError(err.message)
+    }
+  }
+
+  async function savePublishedPage(pageIndex) {
+    if (!publishedText.trim()) {
+      setError('Published page text cannot be empty.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await requestJson('/api/admin/content', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chapterId, pageIndex, text: publishedText }),
+      })
+      setPublishedPages(items => items.map(page => page.pageIndex === pageIndex
+        ? { ...page, ...result.page }
+        : page))
+      setEditingPageIndex(null)
+      setMessage(`Chapter page ${result.page.bookPage} updated.`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function unpublishPage(page) {
+    if (!window.confirm(`Remove published text for chapter page ${page.bookPage}? This cannot be undone.`)) return
+    setBusy(true)
+    setError('')
+    try {
+      await requestJson(
+        `/api/admin/content?chapterId=${encodeURIComponent(chapterId)}&pageIndex=${page.pageIndex}`,
+        { method: 'DELETE' },
+      )
+      setPublishedPages(items => items.filter(item => item.pageIndex !== page.pageIndex))
+      setEditingPageIndex(null)
+      setMessage(`Chapter page ${page.bookPage} unpublished.`)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (authStatus === 'checking') {
     return <div className="content"><PageHeading eyebrow="ADMINISTRATION" title="Admin panel" text="Checking secure sign-in…" /></div>
   }
 
   if (authStatus === 'error') {
-    return <div className="content"><PageHeading eyebrow="ADMINISTRATION" title="Admin panel" text={authError} /></div>
+    return <div className="content"><PageHeading eyebrow="ADMINISTRATION" title="Admin panel" text={authError} /><button className="secondary" onClick={() => window.location.reload()}>Retry connection</button></div>
   }
 
   if (authStatus === 'signed-out') {
@@ -563,7 +732,7 @@ function AdminPage() {
         </select>
       </label>
       <label>PDF export
-        <input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event => { setFile(event.target.files?.[0] || null); setMessage(''); setError('') }} />
+        <input ref={fileInputRef} type="file" accept="application/pdf,.pdf" disabled={busy} onChange={event => { setFile(event.target.files?.[0] || null); setMessage(''); setError('') }} />
       </label>
       <p className="admin-help">PDFs upload in 1 MB parts to support Vercel’s request-size limit. Maximum 25 MB. Image-only scans need OCR before upload.</p>
       <button className="primary" onClick={uploadPdf} disabled={busy || !file}>{busy && message.startsWith('Uploading') ? message : 'Upload PDF for review'}</button>
@@ -571,6 +740,37 @@ function AdminPage() {
 
     {message && <p className="admin-message" role="status">{message}</p>}
     {error && <p className="admin-error" role="alert">{error}</p>}
+
+    <section className="admin-published">
+      <div className="admin-review-head">
+        <div><span className="eyebrow">LIVE LEARN CONTENT</span><h2>Published pages</h2><p>Edit the text learners see or unpublish a page.</p></div>
+        <button className="secondary" onClick={refreshPublishedPages} disabled={busy || publishedStatus === 'loading'}>Refresh pages</button>
+      </div>
+      {publishedStatus === 'loading' && <p className="admin-help">Loading published pages…</p>}
+      {publishedStatus === 'error' && <p className="admin-error">Published pages could not be loaded. Use Refresh pages to try again.</p>}
+      {publishedStatus === 'ready' && publishedPages.length === 0 && (
+        <p className="admin-empty">No pages are published for this chapter yet. Upload a PDF above to create a draft.</p>
+      )}
+      {publishedPages.map(page => (
+        <article className="panel admin-published-page" key={page.pageIndex}>
+          <div className="admin-page-head">
+            <div><strong>Chapter page {page.bookPage}</strong><small>PDF page {page.pdfPage}</small></div>
+            <div className="admin-published-actions">
+              {editingPageIndex === page.pageIndex ? <>
+                <button className="secondary" onClick={() => { setEditingPageIndex(null); setPublishedText('') }} disabled={busy}>Cancel</button>
+                <button className="primary" onClick={() => savePublishedPage(page.pageIndex)} disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button>
+              </> : <>
+                <button className="secondary" onClick={() => { setEditingPageIndex(page.pageIndex); setPublishedText(page.text) }} disabled={busy}>Edit text</button>
+                <button className="admin-danger" onClick={() => unpublishPage(page)} disabled={busy}>Unpublish</button>
+              </>}
+            </div>
+          </div>
+          {editingPageIndex === page.pageIndex
+            ? <textarea aria-label={`Edit published text for chapter page ${page.bookPage}`} value={publishedText} onChange={event => setPublishedText(event.target.value)} disabled={busy} />
+            : <p className="admin-published-preview">{page.text}</p>}
+        </article>
+      ))}
+    </section>
 
     {drafts.length > 0 && <div className="admin-draft-picker">
       <label>Saved draft
@@ -5367,6 +5567,71 @@ function QuizPage({ chapter }) {
           </>}
       </section>
     </div>
+  </div>
+}
+
+function QuestionBankPage({ chapter, openChapter }) {
+  const [filter, setFilter] = useState('All')
+  const [search, setSearch] = useState('')
+  const questions = chapter.id === 'gravitation' ? gravitationQuestions : []
+  const query = search.trim().toLowerCase()
+  const visibleQuestions = questions.filter(question =>
+    (filter === 'All' || question.type === filter) &&
+    (!query || `${question.section} ${question.question} ${question.answer}`.toLowerCase().includes(query))
+  )
+
+  return <div className="content question-bank">
+    <PageHeading
+      eyebrow="WORKED PRACTICE"
+      title={`${chapter.title} Question Bank`}
+      text="Original practice covering the chapter’s core ideas, with step-by-step answers and explanations."
+    />
+    {questions.length > 0 ? <>
+      <div className="question-bank-tools">
+        <label className="inline-search">
+          <Search size={18} />
+          <input
+            aria-label="Search question bank"
+            value={search}
+            onChange={event => setSearch(event.target.value)}
+            placeholder="Search questions and answers..."
+          />
+        </label>
+        <div className="question-filters" aria-label="Filter questions">
+          {['All', 'Concepts', 'Calculation', 'Project'].map(type => (
+            <button key={type} className={filter === type ? 'active' : ''} onClick={() => setFilter(type)}>
+              {type}
+            </button>
+          ))}
+        </div>
+        <span className="question-bank-count">{visibleQuestions.length} of {questions.length} questions</span>
+      </div>
+      <div className="question-bank-list">
+        {visibleQuestions.map((question, index) => (
+          <details className="bank-question" key={question.id}>
+            <summary>
+              <span className="bank-question-number">{String(index + 1).padStart(2, '0')}</span>
+              <span className="bank-question-heading">
+                <small>{question.section} · {question.type}</small>
+                <strong>{question.question}</strong>
+              </span>
+              <ChevronRight className="bank-question-chevron" size={18} />
+            </summary>
+            <div className="bank-solution">
+              <h3>Worked solution</h3>
+              <ol>{question.steps.map(step => <li key={step}>{step}</li>)}</ol>
+              <div className="bank-answer"><b>Answer</b><p>{question.answer}</p></div>
+              <p className="bank-explanation"><b>Why:</b> {question.explanation}</p>
+            </div>
+          </details>
+        ))}
+        {visibleQuestions.length === 0 && <p className="question-bank-empty">No questions match this search. Try another word or choose a different filter.</p>}
+      </div>
+    </> : <section className="question-bank-coming">
+      <h2>This chapter’s worked bank is coming next.</h2>
+      <p>The first completed bank is for Gravitation. Choose it to practise its exercise topics with worked solutions.</p>
+      <button className="primary" onClick={() => openChapter('gravitation')}>Open Gravitation <ChevronRight size={16} /></button>
+    </section>}
   </div>
 }
 

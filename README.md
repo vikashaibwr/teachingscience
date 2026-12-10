@@ -1,6 +1,6 @@
 # Science X — Interactive Textbook
 
-A responsive React learning platform for the Maharashtra State Board Standard X Science & Technology — Part 1 textbook.
+A responsive React learning platform for the Maharashtra State Board Standard X curriculum. Science 1 currently has chapter content; other subjects are ready to be populated later.
 
 ## Run locally
 
@@ -17,11 +17,11 @@ npm test
 npm run preview
 ```
 
-The app includes chapter learning pages, source PDF viewing, progress tracking, keyword-grounded AI teacher chat, chapter revision notes, assessments, dark mode, and interactive simulations.
+The app includes chapter learning pages, source PDF viewing, progress tracking, keyword-grounded AI teacher chat, chapter revision notes, assessments, a Gravitation question bank with worked explanations, dark mode, and interactive simulations.
 
 ## Admin lesson uploads (Vercel + MongoDB Atlas)
 
-The Learn tab displays only published page text from Atlas. Picture Pages, Concepts, Overview, PDF Source, and chapter navigation remain unchanged. The Admin panel accepts a text-based PDF export, extracts its text into a draft, and lets an administrator review the text and map each PDF page to a chapter page before publishing.
+The Learn tab displays only published page text from Atlas. Picture Pages, Concepts, Overview, PDF Source, and chapter navigation remain unchanged. The Admin panel accepts a text-based PDF export, extracts its text into a draft, and lets an administrator review the text and map each PDF page to a chapter page before publishing. Administrators can also edit or unpublish individual live pages.
 
 PDFs are sent in 1 MB chunks to avoid Vercel's request-body limit, then stored in MongoDB Atlas GridFS. Uploads are limited to 25 MB and 100 PDF pages. Image-only/scanned PDFs are not OCR'd; export slides with selectable text or run OCR before uploading.
 
@@ -40,7 +40,7 @@ PDFs are sent in 1 MB chunks to avoid Vercel's request-body limit, then stored i
    | `ADMIN_SESSION_SECRET` | Random secret of at least 32 bytes, used to sign admin sessions |
 
    Generate a session secret with `openssl rand -base64 48`. Do not prefix these values with `VITE_`, commit them, or paste them into the app's client code.
-4. Redeploy after setting or changing environment variables. Open **Admin panel** in the app, sign in, choose a chapter, upload a PDF, review and map its extracted pages, then explicitly publish.
+4. Redeploy after setting or changing environment variables. Open `/admin` on the deployed site, sign in, choose a chapter, upload a PDF, review and map its extracted pages, then explicitly publish. The admin page is intentionally omitted from the site navigation.
 
 Published page text is available to the Learn tab; uploaded PDF files remain private in GridFS. Unpublished drafts are visible only to the authenticated admin.
 
