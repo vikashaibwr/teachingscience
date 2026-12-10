@@ -87,7 +87,10 @@ async function readApiJson(response) {
     if (!contentType.includes('application/json')) {
       const hostname = new URL(response.url).hostname
       if (['localhost', '127.0.0.1', '0.0.0.0'].includes(hostname)) {
-        throw new Error('The Vite dev server does not run API functions. Start local development with `npx vercel dev`.')
+        throw new Error('The Vite dev server does not run API functions. Start local development with `npm run dev:vercel`.')
+      }
+      if (contentType.includes('javascript')) {
+        throw new Error('This API route was served as JavaScript instead of running as a function. Restart with `npm run dev:vercel` locally, or check that Vercel deployed the API functions.')
       }
       throw new Error(`Expected JSON from the API but received ${contentType || 'a non-JSON response'} (HTTP ${response.status}). Check the Vercel deployment logs and API functions.`)
     }

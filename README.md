@@ -6,8 +6,12 @@ A responsive React learning platform for the Maharashtra State Board Standard X 
 
 ```bash
 npm install
-npm run dev
+npx vercel link
+npx vercel env pull .env.local
+npm run dev:vercel
 ```
+
+`npm run dev:vercel` runs the Vercel development server so the frontend and `/api` functions are served together. `npm run dev` starts Vite only; authentication and other API-backed features will not work with that command.
 
 ## Production build
 
@@ -71,10 +75,11 @@ Each MCQ item supports 1–100 questions, 2–8 options per question, and a zero
 
 ### Local development
 
-`npm run dev` starts the Vite frontend only. To test the API routes locally, link the project with the Vercel CLI, add the same environment variables with `vercel env`, then run:
+The Vercel CLI loads the linked project's local Development environment. Pull those values into the ignored `.env.local` file before starting the API-enabled dev server:
 
 ```bash
-npx vercel dev
+npx vercel env pull .env.local
+npm run dev:vercel
 ```
 
-Never use production credentials in a shared or untrusted development environment.
+Never use production credentials in a shared or untrusted development environment, and never commit `.env.local`.
