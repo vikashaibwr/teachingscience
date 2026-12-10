@@ -46,13 +46,21 @@ The API is consolidated into 11 Vercel functions to stay within the Hobby plan's
    | `ADMIN_USERNAME` | The single admin account name |
    | `ADMIN_PASSWORD` | A strong, unique admin password |
    | `ADMIN_SESSION_SECRET` | Random secret of at least 32 bytes, used to sign admin, student, and teacher sessions |
+   | `VAPID_PUBLIC_KEY` | Public key for optional browser push notifications |
+   | `VAPID_PRIVATE_KEY` | Server-only private key for browser push notifications |
+   | `VAPID_SUBJECT` | Contact URI such as `mailto:admin@example.com` |
 
    Generate a session secret with `openssl rand -base64 48`. Do not prefix these values with `VITE_`, commit them, or paste them into the app's client code.
+   Generate the VAPID pair with `npx web-push generate-vapid-keys`; keep the private key only in server environment variables.
 4. Redeploy after setting or changing environment variables. Open `/admin` on the deployed site, sign in, choose a chapter, upload a PDF, review and map its extracted pages, then explicitly publish. The admin page is intentionally omitted from the site navigation.
 
 The placeholder-only [`.env.example`](./.env.example) documents the required variables. Replace every placeholder before using it locally; it is not a source of working credentials.
 
 Published page text is available to the Learn tab; uploaded PDF files remain private in GridFS. Unpublished drafts are visible only to the authenticated admin.
+
+## Student notifications
+
+Publishing Course Content or admin lesson pages asks for confirmation, then creates an in-app notification for students. Students can open notifications from the bell in the app header. Browser push is opt-in and requires the VAPID variables above; students enable it from the notification panel after granting browser permission.
 
 ## Student, teacher, and course-content accounts
 

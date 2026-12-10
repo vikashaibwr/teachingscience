@@ -3,6 +3,9 @@
     "api/admin/upload.js": {
       "maxDuration": 60
     },
+    "api/admin/publish.js": {
+      "maxDuration": 60
+    },
     "api/course-content.js": {
       "maxDuration": 60
     }
@@ -55,6 +58,18 @@
     {
       "source": "/api/content/file",
       "destination": "/api/course-content?action=file"
+    },
+    {
+      "source": "/api/notifications/key",
+      "destination": "/api/course-content?action=notifications&operation=key"
+    },
+    {
+      "source": "/api/notifications/subscription",
+      "destination": "/api/course-content?action=notifications&operation=subscription"
+    },
+    {
+      "source": "/api/notifications",
+      "destination": "/api/course-content?action=notifications&operation=notifications"
     }
   ]
 }

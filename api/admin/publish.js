@@ -2,6 +2,7 @@ const { requireAdmin } = require('../_lib/auth.cjs')
 const { getChapter } = require('../_lib/chapters.cjs')
 const { getDatabase } = require('../_lib/database.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, requireMethod, sendJson } = require('../_lib/http.cjs')
+const { createStudentNotification, sendStudentPushNotifications } = require('../_lib/notifications.cjs')
 
 module.exports = async function handler(req, res) {
   if (!requireMethod(req, res, 'POST')) return
@@ -58,11 +59,20 @@ module.exports = async function handler(req, res) {
         },
       }
     })
+    const notification = createStudentNotification({
+      type: 'lesson',
+      title: `New lesson content: ${chapter.title}`,
+      body: `${documents.length} lesson page${documents.length === 1 ? '' : 's'} are now available.`,
+      section: 'library',
+      subjectId: 'science1',
+      chapterId: draft.chapterId,
+    })
 
     const session = client.startSession()
     try {
       await session.withTransaction(async () => {
         await database.collection('learn_pages').bulkWrite(documents, { session })
+        await database.collection('notifications').insertOne(notification, { session })
         await drafts.updateOne(
           { _id: draftId, status: 'draft' },
           { $set: { status: 'published', publishedAt: now, publishedPageCount: documents.length } },
@@ -73,7 +83,11 @@ module.exports = async function handler(req, res) {
       await session.endSession()
     }
 
-    sendJson(res, 200, { published: documents.length })
+    const push = await sendStudentPushNotifications(database, notification)
+    sendJson(res, 200, {
+      published: documents.length,
+      notificationDelivery: { inApp: true, push },
+    })
   } catch (error) {
     handleError(res, error)
   }

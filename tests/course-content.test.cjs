@@ -7,9 +7,13 @@ const { normalizeMcqPayload, validateMcqPayload } = require('../api/_lib/course-
 const originalEnvironment = {
   ADMIN_USERNAME: process.env.ADMIN_USERNAME,
   ADMIN_SESSION_SECRET: process.env.ADMIN_SESSION_SECRET,
+  VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
+  VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+  VAPID_SUBJECT: process.env.VAPID_SUBJECT,
 }
 const originalGetDatabase = databaseModule.getDatabase
 const savedItems = []
+const savedNotifications = []
 const accounts = new Map()
 let nextAccount
 
@@ -21,17 +25,38 @@ const itemCollection = {
     return { sort() { return this }, async toArray() { return savedItems } }
   },
 }
+const notificationCollection = {
+  async insertOne(notification) {
+    savedNotifications.push(notification)
+  },
+}
+const pushSubscriptionCollection = {
+  find() {
+    return { async toArray() { return [] } }
+  },
+}
 const usersCollection = {
   async findOne(filter) {
     return accounts.get(filter._id) || null
   },
 }
 
+const client = {
+  startSession() {
+    return {
+      async withTransaction(operation) { await operation() },
+      async endSession() {},
+    }
+  },
+}
 databaseModule.getDatabase = async () => ({
+  client,
   database: {
     collection(name) {
       if (name === 'users') return usersCollection
       if (name === 'content_items') return itemCollection
+      if (name === 'notifications') return notificationCollection
+      if (name === 'push_subscriptions') return pushSubscriptionCollection
       throw new Error(`Unexpected collection: ${name}`)
     },
   },
@@ -41,6 +66,9 @@ const handler = require('../api/course-content.js')
 before(() => {
   process.env.ADMIN_USERNAME = 'course-admin'
   process.env.ADMIN_SESSION_SECRET = 'course-test-secret-that-is-long-enough'
+  delete process.env.VAPID_PUBLIC_KEY
+  delete process.env.VAPID_PRIVATE_KEY
+  delete process.env.VAPID_SUBJECT
 })
 
 after(() => {
@@ -94,6 +122,7 @@ test('MCQ normalization keeps only validated fields and trims answer text', () =
 
 test('teachers can publish validated MCQs and students cannot author content', async () => {
   savedItems.length = 0
+  savedNotifications.length = 0
   accounts.clear()
   const teacher = { _id: 'teacher-1', name: 'Teacher', email: 'teacher@example.test', role: 'teacher', status: 'active', sessionVersion: 0 }
   accounts.set(teacher._id, teacher)
@@ -116,6 +145,10 @@ test('teachers can publish validated MCQs and students cannot author content', a
   assert.equal(created.status, 201)
   assert.equal(savedItems[0].status, 'published')
   assert.equal(created.body.item.payload.questions[0].correctIndex, 0)
+  assert.equal(savedNotifications.length, 1)
+  assert.equal(savedNotifications[0].section, 'question-bank')
+  assert.equal(created.body.notificationDelivery.inApp, true)
+  assert.equal(created.body.notificationDelivery.push.configured, false)
 
   const student = { ...teacher, _id: 'student-1', role: 'student' }
   accounts.set(student._id, student)

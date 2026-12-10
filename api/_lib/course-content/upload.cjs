@@ -3,6 +3,7 @@ const { requireAccount } = require('../auth.cjs')
 const { getDatabase } = require('../database.cjs')
 const { validateContentTitle, validateCourseTarget } = require('../course-content.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, readRawBody, requireMethod, sendJson } = require('../http.cjs')
+const { createStudentNotification, sendStudentPushNotifications } = require('../notifications.cjs')
 
 const CHUNK_SIZE = 1024 * 1024
 const MAX_FILE_SIZE = 25 * 1024 * 1024
@@ -92,7 +93,7 @@ async function saveChunk(req, res, database, url, author) {
   sendJson(res, 200, { received: index })
 }
 
-async function completeUpload(req, res, database, contentBucket, author) {
+async function completeUpload(req, res, client, database, contentBucket, author) {
   const body = await readJson(req)
   const upload = await findAuthorizedUpload(database, body.uploadId, author)
   const chunks = await database.collection('content_upload_chunks')
@@ -132,14 +133,33 @@ async function completeUpload(req, res, database, contentBucket, author) {
     createdAt: new Date(),
     updatedAt: new Date(),
   }
+  const notification = createStudentNotification({
+    type: 'course-content',
+    title: `New course content: ${item.title}`,
+    body: `New PDF resource is available for ${item.subjectId}.`,
+    section: item.section,
+    subjectId: item.subjectId,
+    contentId: item._id,
+  })
+  const session = client.startSession()
   try {
-    await database.collection('content_items').insertOne(item)
+    await session.withTransaction(async () => {
+      await database.collection('content_items').insertOne(item, { session })
+      await database.collection('notifications').insertOne(notification, { session })
+    })
   } catch (error) {
-    await contentBucket.delete(fileStream.id)
+    try {
+      await contentBucket.delete(fileStream.id)
+    } catch {
+      console.error('Could not remove a PDF after its publish transaction failed.')
+    }
     throw error
+  } finally {
+    await session.endSession()
   }
   await database.collection('content_upload_chunks').deleteMany({ uploadId: upload._id })
   await database.collection('content_upload_sessions').deleteOne({ _id: upload._id })
+  const push = await sendStudentPushNotifications(database, notification)
   sendJson(res, 201, {
     item: {
       id: item._id,
@@ -151,6 +171,7 @@ async function completeUpload(req, res, database, contentBucket, author) {
       authorName: item.authorName,
       createdAt: item.createdAt,
     },
+    notificationDelivery: { inApp: true, push },
   })
 }
 
@@ -158,7 +179,7 @@ module.exports = async function handler(req, res) {
   if (!requireMethod(req, res, 'POST')) return
   try {
     assertSameOrigin(req)
-    const { database, contentBucket } = await getDatabase()
+    const { client, database, contentBucket } = await getDatabase()
     const author = await requireAccount(req, res, database, ['teacher', 'admin'])
     if (!author) return
     const url = uploadUrl(req)
@@ -170,7 +191,7 @@ module.exports = async function handler(req, res) {
         await saveChunk(req, res, database, url, author)
         break
       case 'complete':
-        await completeUpload(req, res, database, contentBucket, author)
+        await completeUpload(req, res, client, database, contentBucket, author)
         break
       default:
         throw new HttpError(400, 'Unknown upload action.')

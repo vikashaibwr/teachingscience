@@ -4,6 +4,7 @@ const { getDatabase } = require('../database.cjs')
 const { isAdminSession, requireAccount } = require('../auth.cjs')
 const { normalizeMcqPayload, validateContentTitle, validateCourseTarget } = require('../course-content.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, sendJson } = require('../http.cjs')
+const { createStudentNotification, sendStudentPushNotifications } = require('../notifications.cjs')
 
 function requestUrl(req) {
   return new URL(req.url, 'http://localhost')
@@ -32,7 +33,7 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method !== 'GET') assertSameOrigin(req)
-    const { database, contentBucket } = await getDatabase()
+    const { client, database, contentBucket } = await getDatabase()
     const items = database.collection('content_items')
 
     if (req.method === 'GET') {
@@ -70,8 +71,25 @@ module.exports = async function handler(req, res) {
         createdAt: new Date(),
         updatedAt: new Date(),
       }
-      await items.insertOne(item)
-      sendJson(res, 201, { item: publicItem(item) })
+      const notification = createStudentNotification({
+        type: 'course-content',
+        title: `New course content: ${title}`,
+        body: `New ${item.type === 'mcq' ? 'MCQ practice' : 'PDF resource'} is available for ${item.subjectId}.`,
+        section: item.section,
+        subjectId: item.subjectId,
+        contentId: item._id,
+      })
+      const session = client.startSession()
+      try {
+        await session.withTransaction(async () => {
+          await items.insertOne(item, { session })
+          await database.collection('notifications').insertOne(notification, { session })
+        })
+      } finally {
+        await session.endSession()
+      }
+      const push = await sendStudentPushNotifications(database, notification)
+      sendJson(res, 201, { item: publicItem(item), notificationDelivery: { inApp: true, push } })
       return
     }
 

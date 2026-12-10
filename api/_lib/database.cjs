@@ -63,6 +63,16 @@ async function getDatabase() {
         { expiresAt: 1 },
         { expireAfterSeconds: 0 },
       ),
+      database.collection('notifications').createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0 },
+      ),
+      database.collection('notifications').createIndex({ createdAt: -1 }),
+      database.collection('notification_reads').createIndex(
+        { userId: 1, notificationId: 1 },
+        { unique: true },
+      ),
+      database.collection('push_subscriptions').createIndex({ userId: 1 }),
     ])
   }
 

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Atom, BookOpen, Check, ChevronRight, CircleUserRound, FlaskConical,
+  Atom, Bell, BookOpen, Check, ChevronRight, CircleUserRound, FlaskConical,
   GraduationCap, Home, Languages, LayoutDashboard, LogOut, Menu, Moon, Play,
   RotateCcw, Search, Send, Sparkles, Sun, Trophy, X, ZoomIn, ZoomOut
 } from 'lucide-react'
@@ -98,6 +98,22 @@ async function readApiJson(response) {
   }
 }
 
+function getNotificationDeliveryMessage(delivery) {
+  if (!delivery?.inApp) return 'Published, but the in-app student notification could not be saved.'
+  const push = delivery.push
+  if (push?.error) return `In-app notification saved. Browser push issue: ${push.error}`
+  if (!push?.configured) return 'In-app notification saved. Browser push needs VAPID keys configured in Vercel.'
+  if (!push.subscribers) return 'In-app notification saved. No students have enabled browser push yet.'
+  if (push.failed) return `In-app notification saved. Browser push sent to ${push.sent} device(s); ${push.failed} delivery failed.`
+  return `In-app notification saved. Browser push sent to ${push.sent} device(s).`
+}
+
+function applicationServerKey(value) {
+  const padding = '='.repeat((4 - value.length % 4) % 4)
+  const binary = window.atob((value + padding).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(binary, character => character.charCodeAt(0))
+}
+
 function getInitialPage() {
   return ({
     '/admin': 'admin',
@@ -125,6 +141,189 @@ function AuthAccessPage({ account, adminSession, authError, setAccount, setAdmin
       setAdminSession={setAdminSession}
       navigate={navigate}
     />
+  </div>
+}
+
+function StudentNotificationCenter({ account, openSubject, openChapter }) {
+  const [notifications, setNotifications] = useState([])
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState('')
+  const [pushMessage, setPushMessage] = useState('')
+  const [pushEnabled, setPushEnabled] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const unreadCount = notifications.filter(notification => !notification.read).length
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const response = await fetch('/api/notifications', { credentials: 'same-origin' })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not load notifications.')
+      setNotifications(result.notifications || [])
+      setError('')
+    } catch (loadError) {
+      setError(loadError.message)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadNotifications()
+    const timer = window.setInterval(() => { void loadNotifications() }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [account.id, loadNotifications])
+
+  useEffect(() => {
+    let active = true
+    async function checkSubscription() {
+      if (!('serviceWorker' in navigator)) return
+      try {
+        const registration = await navigator.serviceWorker.getRegistration('/')
+        const subscription = await registration?.pushManager.getSubscription()
+        if (active) setPushEnabled(Boolean(subscription))
+      } catch {
+        if (active) setPushMessage('Could not check browser notification status.')
+      }
+    }
+    void checkSubscription()
+    return () => { active = false }
+  }, [])
+
+  async function markAsRead(notificationIds) {
+    if (!notificationIds.length) return
+    const response = await fetch('/api/notifications', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ notificationIds }),
+    })
+    const result = await readApiJson(response)
+    if (!response.ok) throw new Error(result.error || 'Could not update notification status.')
+    setNotifications(current => current.map(notification => notificationIds.includes(notification.id)
+      ? { ...notification, read: true }
+      : notification))
+  }
+
+  async function openNotification(notification) {
+    try {
+      await markAsRead([notification.id])
+    } catch (markError) {
+      setError(markError.message)
+    }
+    setOpen(false)
+    if (notification.chapterId) openChapter(notification.chapterId)
+    else if (notification.subjectId && notification.section) {
+      openSubject(notification.subjectId, notification.section)
+    }
+  }
+
+  async function enablePush() {
+    setBusy(true)
+    setPushMessage('')
+    try {
+      if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+        throw new Error('Browser push notifications are not supported on this device.')
+      }
+      const keyResponse = await fetch('/api/notifications/key', { credentials: 'same-origin' })
+      const keyResult = await readApiJson(keyResponse)
+      if (!keyResponse.ok) throw new Error(keyResult.error || 'Could not prepare browser notifications.')
+      if (!keyResult.enabled || !keyResult.publicKey) {
+        throw new Error('Browser push is not configured yet. Contact the administrator.')
+      }
+
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission()
+      if (permission !== 'granted') throw new Error('Allow browser notifications to receive course updates.')
+
+      const registration = await navigator.serviceWorker.register('/service-worker.js')
+      let subscription = await registration.pushManager.getSubscription()
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey(keyResult.publicKey),
+        })
+      }
+      const response = await fetch('/api/notifications/subscription', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(subscription),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not enable browser notifications.')
+      setPushEnabled(true)
+      setPushMessage('Browser notifications are enabled.')
+    } catch (pushError) {
+      setPushMessage(pushError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function disablePush() {
+    setBusy(true)
+    setPushMessage('')
+    try {
+      const registration = await navigator.serviceWorker.getRegistration('/')
+      const subscription = await registration?.pushManager.getSubscription()
+      if (subscription) {
+        const response = await fetch('/api/notifications/subscription', {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint: subscription.endpoint }),
+        })
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || 'Could not disable browser notifications.')
+        await subscription.unsubscribe()
+      }
+      setPushEnabled(false)
+      setPushMessage('Browser notifications are disabled.')
+    } catch (pushError) {
+      setPushMessage(pushError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <div className="notification-center">
+    <button
+      className="icon-button notification-toggle"
+      type="button"
+      aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+      aria-expanded={open}
+      onClick={() => { setOpen(value => !value); if (!open) void loadNotifications() }}
+    >
+      <Bell size={18} />
+      {unreadCount > 0 && <span className="notification-badge">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+    </button>
+    {open && <section className="notification-popover" aria-label="Student notifications">
+      <div className="notification-popover-heading">
+        <strong>Notifications</strong>
+        <button className="icon-button" type="button" aria-label="Close notifications" onClick={() => setOpen(false)}><X size={15} /></button>
+      </div>
+      {error && <p className="notification-error" role="alert">{error}</p>}
+      {!notifications.length && !error && <p className="notification-empty">No notifications yet.</p>}
+      {notifications.length > 0 && <div className="notification-list">
+        {notifications.map(notification => <button
+          className={`notification-item ${notification.read ? 'read' : 'unread'}`}
+          key={notification.id}
+          type="button"
+          onClick={() => void openNotification(notification)}
+        >
+          <strong>{notification.title}</strong>
+          <span>{notification.body}</span>
+          <small>{new Date(notification.createdAt).toLocaleString()}</small>
+        </button>)}
+      </div>}
+      {pushEnabled
+        ? <button className="secondary notification-push-button" type="button" onClick={() => void disablePush()} disabled={busy}>
+          {busy ? 'Updating…' : 'Disable browser notifications'}
+        </button>
+        : <button className="secondary notification-push-button" type="button" onClick={() => void enablePush()} disabled={busy}>
+          {busy ? 'Enabling…' : 'Enable browser notifications'}
+        </button>}
+      {pushMessage && <p className="notification-error" role="status">{pushMessage}</p>}
+    </section>}
   </div>
 }
 
@@ -284,6 +483,7 @@ function App() {
           <div className="top-actions">
             <button className="icon-button" onClick={() => setDark(v => !v)}>{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
             <button className="continue-button" onClick={() => subjectHasContent ? openChapter(chapter.id) : navigate('subject')}><Play size={15} fill="currentColor" /> Continue</button>
+            {account?.role === 'student' && <StudentNotificationCenter account={account} openSubject={openSubject} openChapter={openChapter} />}
             {authenticated && <button className="secondary top-sign-out" onClick={signOutFromTopbar} disabled={signingOut}>
               <LogOut size={15} />{signingOut ? 'Signing out…' : 'Sign out'}
             </button>}
@@ -740,16 +940,18 @@ function CourseContentPanel({ currentSection, currentSubject, account, adminSess
 
   async function uploadMcq(event) {
     event.preventDefault()
+    let payload
+    try {
+      payload = JSON.parse(mcqJson)
+    } catch {
+      setError('MCQ content must be valid JSON.')
+      return
+    }
+    if (!window.confirm(`Publish "${mcqTitle}" now? Students will be notified.`)) return
     setBusy(true)
     setError('')
     setMessage('')
     try {
-      let payload
-      try {
-        payload = JSON.parse(mcqJson)
-      } catch {
-        throw new Error('MCQ content must be valid JSON.')
-      }
       const response = await fetch('/api/content/items', {
         method: 'POST',
         credentials: 'same-origin',
@@ -761,6 +963,7 @@ function CourseContentPanel({ currentSection, currentSubject, account, adminSess
       setItems(current => [result.item, ...current])
       setMcqTitle('')
       setMessage('MCQ content published.')
+      window.alert(`MCQ content published.\n\n${getNotificationDeliveryMessage(result.notificationDelivery)}`)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -778,6 +981,7 @@ function CourseContentPanel({ currentSection, currentSubject, account, adminSess
       setError('PDF files must be 25 MB or smaller.')
       return
     }
+    if (!window.confirm(`Publish "${pdfTitle}" now? Students will be notified.`)) return
     setBusy(true)
     setError('')
     setMessage('Preparing PDF upload…')
@@ -817,6 +1021,7 @@ function CourseContentPanel({ currentSection, currentSubject, account, adminSess
       setPdfTitle('')
       if (pdfInputRef.current) pdfInputRef.current.value = ''
       setMessage('PDF published.')
+      window.alert(`PDF published.\n\n${getNotificationDeliveryMessage(result.notificationDelivery)}`)
     } catch (err) {
       setMessage('')
       setError(err.message)
@@ -1289,6 +1494,7 @@ function AdminPage({ onAdminSessionChange, adminSession, account }) {
       setError('A chapter page can only be mapped once in this draft.')
       return
     }
+    if (!window.confirm(`Publish ${mappedPages.length} lesson page${mappedPages.length === 1 ? '' : 's'} now? Students will be notified.`)) return
 
     setBusy(true)
     setError('')
@@ -1310,6 +1516,7 @@ function AdminPage({ onAdminSessionChange, adminSession, account }) {
       setSelectedDraftId(remaining[0]?.id || '')
       await refreshPublishedPages()
       setMessage(`${result.published} page${result.published === 1 ? '' : 's'} published to Learn.`)
+      window.alert(`${result.published} lesson page${result.published === 1 ? '' : 's'} published.\n\n${getNotificationDeliveryMessage(result.notificationDelivery)}`)
     } catch (err) {
       setError(err.message)
     } finally {
