@@ -1,5 +1,4 @@
 const { createHash, randomUUID } = require('node:crypto')
-const webPush = require('web-push')
 const { requireAccount } = require('./auth.cjs')
 const { getDatabase } = require('./database.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, sendJson } = require('./http.cjs')
@@ -84,6 +83,21 @@ async function sendStudentPushNotifications(database, notification) {
       sent: 0,
       failed: 1,
       error: 'Could not load browser push subscriptions.',
+    }
+  }
+  if (!records.length) return { configured: true, subscribers: 0, sent: 0, failed: 0 }
+
+  let webPush
+  try {
+    webPush = await import('web-push')
+  } catch (error) {
+    console.error('Could not load browser push library:', error.message)
+    return {
+      configured: true,
+      subscribers: records.length,
+      sent: 0,
+      failed: records.length,
+      error: 'Browser push library could not be loaded.',
     }
   }
 
