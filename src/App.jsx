@@ -96,6 +96,32 @@ function getInitialPage() {
   })[window.location.pathname] || 'home'
 }
 
+function PublicPage({ children }) {
+  return <div className="public-shell">
+    <header className="public-brand"><span className="brand-mark"><Atom size={21} /></span><span><strong>Science<span>X</span></strong><small>Learning platform</small></span></header>
+    {children}
+  </div>
+}
+
+function AuthAccessPage({ mode, account, adminSession, authError, setAccount, setAdminSession, navigate }) {
+  return <div className="auth-access">
+    <div className="auth-choice-tabs" role="tablist" aria-label="Account access">
+      <button role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''} onClick={() => navigate('account')}>Sign in</button>
+      <button role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''} onClick={() => navigate('register')}>Register</button>
+    </div>
+    {authError && <p className="admin-error auth-system-error" role="alert">{authError}</p>}
+    {mode === 'register'
+      ? <RegistrationPage navigate={navigate} />
+      : <AccountPage
+        account={account}
+        adminSession={adminSession}
+        setAccount={setAccount}
+        setAdminSession={setAdminSession}
+        navigate={navigate}
+      />}
+  </div>
+}
+
 function App() {
   const [page, setPage] = useState(getInitialPage)
   const [subjectId, setSubjectId] = useState('science1')
@@ -107,6 +133,8 @@ function App() {
   const [search, setSearch] = useState('')
   const [account, setAccount] = useState(null)
   const [adminSession, setAdminSession] = useState(false)
+  const [authStatus, setAuthStatus] = useState('checking')
+  const [authError, setAuthError] = useState('')
 
   useEffect(() => localStorage.setItem('science-progress', JSON.stringify(progress)), [progress])
   useEffect(() => {
@@ -114,14 +142,34 @@ function App() {
   }, [dark])
   useEffect(() => {
     let active = true
-    fetch('/api/auth/session', { credentials: 'same-origin' })
-      .then(readApiJson)
-      .then(result => { if (active) setAccount(result.authenticated ? result.account : null) })
-      .catch(() => {})
-    fetch('/api/admin/session', { credentials: 'same-origin' })
-      .then(readApiJson)
-      .then(result => { if (active) setAdminSession(Boolean(result.authenticated)) })
-      .catch(() => {})
+    const readSession = async path => {
+      const response = await fetch(path, { credentials: 'same-origin' })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || `Could not check sign-in (${response.status}).`)
+      return result
+    }
+
+    Promise.allSettled([readSession('/api/auth/session'), readSession('/api/admin/session')])
+      .then(([accountResult, adminResult]) => {
+        if (!active) return
+        const signedInAccount = accountResult.status === 'fulfilled' && accountResult.value.authenticated
+          ? accountResult.value.account
+          : null
+        const signedInAdmin = adminResult.status === 'fulfilled' && Boolean(adminResult.value.authenticated)
+        setAccount(signedInAccount)
+        setAdminSession(signedInAdmin)
+        if (signedInAccount || signedInAdmin) {
+          setAuthStatus('authenticated')
+          return
+        }
+        const failures = [accountResult, adminResult].filter(result => result.status === 'rejected')
+        if (failures.length) {
+          setAuthError(failures.map(result => result.reason?.message).filter(Boolean).join(' '))
+          setAuthStatus('error')
+        } else {
+          setAuthStatus('unauthenticated')
+        }
+      })
     return () => { active = false }
   }, [])
 
@@ -148,6 +196,27 @@ function App() {
     navigate(section)
   }
   const sectionTitle = navItems.find(([id]) => id === sectionToOpen)?.[1] || 'this section'
+  const authenticated = Boolean(account || adminSession)
+
+  if (authStatus === 'checking' && !['admin', 'register', 'reset-password'].includes(page)) {
+    return <PublicPage><div className="auth-loading">Checking your sign-in…</div></PublicPage>
+  }
+  if (!authenticated && page !== 'admin') {
+    if (page === 'reset-password') {
+      return <PublicPage><PasswordSetupPage navigate={navigate} /></PublicPage>
+    }
+    return <PublicPage>
+      <AuthAccessPage
+        mode={page === 'register' ? 'register' : 'login'}
+        account={account}
+        adminSession={adminSession}
+        authError={authError}
+        setAccount={setAccount}
+        setAdminSession={setAdminSession}
+        navigate={navigate}
+      />
+    </PublicPage>
+  }
 
   return (
     <div className="app-shell">
@@ -490,6 +559,7 @@ function AccountPage({ account, adminSession, setAccount, setAdminSession, navig
       if (!response.ok) throw new Error(result.error || 'Sign-in failed.')
       setAccount(result.account)
       setPassword('')
+      navigate('home')
     } catch (err) {
       setError(err.message)
     } finally {

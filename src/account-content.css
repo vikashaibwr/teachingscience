@@ -1,4 +1,16 @@
 .account-page{max-width:900px}
+.public-shell{min-height:100vh;background:#f5f7fb;padding:28px 20px 60px}
+.public-brand{max-width:560px;margin:0 auto 30px;display:flex;align-items:center;gap:10px;color:#19243a}
+.public-brand>span:last-child{display:grid;gap:3px}
+.public-brand strong{font-size:17px;letter-spacing:-.4px}
+.public-brand strong>span{color:#7064e8}
+.public-brand small{color:#8b95a6;font-size:9px}
+.auth-access{max-width:560px;margin:0 auto;border:1px solid #e8edf4;border-radius:14px;background:#fff;padding:22px;box-shadow:0 12px 40px rgba(30,40,65,.06)}
+.auth-choice-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:18px;border-radius:9px;background:#f4f5fa;padding:4px}
+.auth-choice-tabs button{height:38px;border:0;border-radius:7px;background:transparent;color:#7a8598;font-size:12px;font-weight:700}
+.auth-choice-tabs button.active{background:#fff;color:#594dc0;box-shadow:0 2px 8px rgba(35,42,70,.08)}
+.auth-system-error{padding:10px;border-radius:8px;background:#fff4f3}
+.auth-loading{max-width:560px;margin:20vh auto;text-align:center;color:#718096;font-size:13px}
 .account-login{margin-top:20px}
 .account-card{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px}
 .account-card h2{margin:8px 0 4px;font-size:20px}
@@ -50,5 +62,11 @@
 [data-theme="dark"] .published-mcq-question h4,[data-theme="dark"] .account-card h2{color:#dce3ef}
 [data-theme="dark"] .published-mcq-options button{background:#202735;border-color:#3a4559;color:#c6cfdd}
 [data-theme="dark"] .account-card p{color:#b4bfd0}
+[data-theme="dark"] .public-shell{background:#151b27}
+[data-theme="dark"] .public-brand{color:#dce3ef}
+[data-theme="dark"] .auth-access{background:#202735;border-color:#30394a}
+[data-theme="dark"] .auth-choice-tabs{background:#252d3b}
+[data-theme="dark"] .auth-choice-tabs button.active{background:#30394a;color:#c6c0ff}
+@media(max-width:600px){.public-shell{padding:20px 12px 40px}.auth-access{padding:16px}.public-brand{margin-bottom:20px}}
 @media(max-width:800px){.content-course-panel{padding:0 22px}.admin-users-panel .content-upload-form{grid-template-columns:1fr 1fr}.admin-users-panel .content-upload-form .primary{justify-self:start}}
 @media(max-width:600px){.account-card,.admin-user-row,.reset-link-box{align-items:stretch;flex-direction:column}.account-actions{flex-wrap:wrap}.content-course-panel{padding:0 16px}.content-filter-row{grid-template-columns:1fr}.content-item-heading{align-items:flex-start;flex-direction:column}.course-pdf-frame{height:460px}.admin-users-panel .content-upload-form{grid-template-columns:1fr}.reset-link-box button{align-self:flex-start}}

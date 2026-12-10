@@ -11,6 +11,7 @@ const originalEnvironment = {
 const originalGetDatabase = databaseModule.getDatabase
 const users = new Map()
 const resetTokens = new Map()
+let databaseUnavailable = false
 
 const userCollection = {
   async findOne(filter) {
@@ -51,15 +52,18 @@ const tokenCollection = {
   },
 }
 
-databaseModule.getDatabase = async () => ({
-  database: {
-    collection(name) {
-      if (name === 'users') return userCollection
-      if (name === 'user_reset_tokens') return tokenCollection
-      throw new Error(`Unexpected collection: ${name}`)
+databaseModule.getDatabase = async () => {
+  if (databaseUnavailable) throw new Error('Database unavailable in this test.')
+  return {
+    database: {
+      collection(name) {
+        if (name === 'users') return userCollection
+        if (name === 'user_reset_tokens') return tokenCollection
+        throw new Error(`Unexpected collection: ${name}`)
+      },
     },
-  },
-})
+  }
+}
 
 const createUserHandler = require('../api/admin/users.js')
 const resetAccountHandler = require('../api/admin/users/reset.js')
@@ -81,6 +85,17 @@ after(() => {
     if (value === undefined) delete process.env[key]
     else process.env[key] = value
   }
+})
+
+test('anonymous and environment-admin session checks do not require MongoDB', async () => {
+  databaseUnavailable = true
+  const result = await call(sessionHandler, { method: 'GET', cookie: null })
+  const adminResult = await call(sessionHandler, { method: 'GET', cookie: adminCookie })
+  databaseUnavailable = false
+  assert.equal(result.status, 200)
+  assert.equal(result.body.authenticated, false)
+  assert.equal(adminResult.status, 200)
+  assert.equal(adminResult.body.account.role, 'admin')
 })
 
 async function call(handler, { method = 'POST', url = '/', body, cookie, origin = 'https://science.test' } = {}) {
