@@ -102,26 +102,26 @@ Staff can publish an exam immediately or schedule a future start using their loc
 
 Before an exam starts, the student sees the timing instructions and can explicitly opt in to video-only recording from available front/rear cameras. No audio is recorded. Camera permission is requested by the browser; if the rear camera is unavailable, the front camera is used, and students can take the test without recording. Opt-in recordings are uploaded after submission to a private Google Drive folder and automatically deleted after 30 days by the daily Vercel Cron job. The student can review their score; teachers see scores only for their own exams, and administrators can review all scores. Camera files remain private in Drive: share the Drive folders with staff who need to review them.
 
-Signed-in students can use the **Homework** section to enter their name, select a destination folder, and upload one JPEG, PNG, or WebP image up to 3 MB. The default destinations are Essay Writing, Letter Writing, Notes & Study Material, Question Papers & Practice Sets, Report & News Writing, Speech & Dialogue Writing, Story Writing & Expansion of Ideas, and Summary Writing. Files are saved in the matching existing folder under the configured `science_x` Drive folder. Administrators can add more destinations in the Homework section by entering a display name and Shared Drive folder URL; the server verifies that the service account can access the folder. Removing a destination only removes it from the student choices—it does not delete the Drive folder or its files. The file name includes a sanitized student name, timestamp, and unique suffix. Students see their submissions; teachers and administrators can open submissions from the staff view.
+Students submit homework through the Google Form embedded in the **Homework** section; they stay on the website while filling it out. Responses are saved in Google Forms, and uploaded files are stored in the form owner's Drive upload folder. Depending on the form's file-upload settings, students may need to sign in to a Google account. The form's response data and new uploads are managed in Google Forms and are not listed in the app's older in-app Drive submission history. Google Forms does not automatically route uploads into the app's former student-selected `science_x` folders. Administrators can open the form settings from the Homework section.
 
 #### Configure private Google Drive storage
 
-The exam and homework flows use the Google Drive API through a server-side service account. They do not use a public Google Form and never expose Drive credentials in browser code.
+Exam recordings use the Google Drive API through a server-side service account and never expose Drive credentials in browser code. Homework uses this Google Form, embedded in the website: [Open form settings](https://docs.google.com/forms/d/1ClXpyLw15VGacqEoZd8_trYzK6jbh2VIkXRwuLdtj6Q/edit). Configure the form so students can respond, and ensure it contains the homework questions and a file-upload question. Google Forms controls respondent access and where uploaded files are stored.
 
 1. Enable the Google Drive API in a Google Cloud project and create a service account.
-2. Put the existing `science_x` folder and its homework destination folders in a Google Shared Drive. Add the service account as a member with permission to create and delete files (Content Manager is suitable). Create a separate Exam Recordings root folder inside a Shared Drive. Share the relevant folders with staff who need to review the files.
+2. Create an Exam Recordings root folder inside a Google Shared Drive. Add the service account as a member with permission to create and delete files (Content Manager is suitable). Share the recordings folder with staff who need to review videos.
 3. Configure these server-only Vercel environment variables (and local `.env.local` values when testing locally):
 
    | Variable | Purpose |
    | --- | --- |
    | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Service account identity |
    | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key; keep secret and preserve newlines |
-   | `GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID` | ID of the `science_x` folder containing the existing homework destination folders |
+   | `GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID` | Optional legacy direct-upload API setting; the embedded Google Form does not use it |
    | `GOOGLE_DRIVE_RECORDINGS_ROOT_FOLDER_ID` | Drive folder ID used for subject and exam subfolders |
    | `CRON_SECRET` | Random secret of at least 32 bytes for the daily recording-retention job |
 
    The Drive folder ID is the part after `/folders/` in its URL. Keep all service account keys and the cron secret out of source control; never put them in `VITE_*` variables. Generate a cron secret with `openssl rand -base64 48`.
-4. Redeploy after configuring the variables. The daily cron removes Drive videos after their 30-day retention period. The homework upload form and video recording remain unavailable until their corresponding Drive configuration is present. To add a homework destination later, open **Homework** as an administrator and enter the folder's display name and Drive folder URL. If it is in another Shared Drive, add the service account to that Shared Drive first.
+4. Redeploy after configuring the variables. The daily cron removes Drive videos after their 30-day retention period. Homework form availability is controlled by its Google Forms respondent-access settings, not the Drive service-account variables.
 
 Course uploads are scoped by section and subject. PDF uploads support files up to 25 MB and 100 pages and are stored in a separate GridFS bucket. MCQ JSON must use this shape:
 
