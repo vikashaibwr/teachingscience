@@ -1,11 +1,27 @@
 const { randomUUID } = require('node:crypto')
 const { getDatabase } = require('../database.cjs')
 const { requireAccount } = require('../auth.cjs')
-const { deleteFile, findOrCreateFolder, isConfigured, requiredEnvironment, uploadFile } = require('../google-drive.cjs')
+const {
+  deleteFile,
+  findOrCreateFolder,
+  getSharedDriveFolder,
+  isConfigured,
+  requiredEnvironment,
+  uploadFile,
+} = require('../google-drive.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, sendJson } = require('../http.cjs')
 
 const MAX_IMAGE_SIZE = 3 * 1024 * 1024
-const DOCUMENT_TYPES = new Set(['Homework', 'Assignment', 'Project', 'Other'])
+const DEFAULT_DESTINATIONS = [
+  { id: 'default-essay-writing', name: 'Essay Writing' },
+  { id: 'default-letter-writing', name: 'Letter Writing' },
+  { id: 'default-notes-study-material', name: 'Notes & Study Material' },
+  { id: 'default-question-papers-practice-sets', name: 'Question Papers & Practice Sets' },
+  { id: 'default-report-news-writing', name: 'Report & News Writing' },
+  { id: 'default-speech-dialogue-writing', name: 'Speech & Dialogue Writing' },
+  { id: 'default-story-writing-expansion-ideas', name: 'Story Writing & Expansion of Ideas' },
+  { id: 'default-summary-writing', name: 'Summary Writing' },
+]
 const EXTENSIONS = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -13,6 +29,88 @@ const EXTENSIONS = {
 }
 const dailySubmissionLimit = 20
 const dailyWindowMs = 24 * 60 * 60 * 1000
+
+function parseFolderId(value) {
+  if (typeof value !== 'string' || value.length > 2048) {
+    throw new HttpError(400, 'Enter a valid Google Drive folder URL or folder ID.')
+  }
+  const input = value.trim()
+  let folderId = input
+  if (input.includes('://')) {
+    let url
+    try {
+      url = new URL(input)
+    } catch {
+      throw new HttpError(400, 'Enter a valid Google Drive folder URL or folder ID.')
+    }
+    if (url.protocol !== 'https:' || url.hostname !== 'drive.google.com') {
+      throw new HttpError(400, 'Use an https://drive.google.com folder link.')
+    }
+    folderId = url.pathname.match(/\/folders\/([A-Za-z0-9_-]+)/)?.[1] ||
+      url.searchParams.get('id') ||
+      ''
+  }
+  if (folderId.length < 1 || folderId.length > 200 || !/^[A-Za-z0-9_-]+$/.test(folderId)) {
+    throw new HttpError(400, 'The Google Drive folder link or ID is invalid.')
+  }
+  return folderId
+}
+
+function publicDestination(destination) {
+  return {
+    id: String(destination._id || destination.id),
+    name: destination.name,
+    isDefault: Boolean(destination.isDefault),
+  }
+}
+
+async function getDestinations(database) {
+  const customDestinations = await database.collection('homework_destinations')
+    .find({})
+    .sort({ createdAt: 1 })
+    .toArray()
+  return [
+    ...DEFAULT_DESTINATIONS.map(destination => ({ ...destination, isDefault: true })),
+    ...customDestinations,
+  ].map(publicDestination)
+}
+
+async function addDestination(req, res, database, account) {
+  const body = await readJson(req, 16 * 1024)
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (!name || name.length > 100) throw new HttpError(400, 'Enter a destination name up to 100 characters.')
+  const nameKey = name.normalize('NFKC').toLowerCase()
+  if (DEFAULT_DESTINATIONS.some(destination => destination.name.toLowerCase() === nameKey)) {
+    throw new HttpError(409, 'That destination is already in the homework list.')
+  }
+  const folderId = parseFolderId(body.folderUrl)
+  const existingName = await database.collection('homework_destinations').findOne({ nameKey })
+  if (existingName) throw new HttpError(409, 'A homework destination with that name already exists.')
+  const existingFolder = await database.collection('homework_destinations').findOne({ folderId })
+  if (existingFolder) throw new HttpError(409, 'That Drive folder is already in the homework list.')
+  await getSharedDriveFolder(folderId)
+
+  const destination = {
+    _id: randomUUID(),
+    name,
+    nameKey,
+    folderId,
+    createdById: account.id,
+    createdAt: new Date(),
+  }
+  await database.collection('homework_destinations').insertOne(destination)
+  sendJson(res, 201, { destination: publicDestination(destination) })
+}
+
+async function removeDestination(req, res, database) {
+  const body = await readJson(req, 16 * 1024)
+  if (typeof body.destinationId !== 'string' || body.destinationId.length > 64) {
+    throw new HttpError(400, 'Choose a valid homework destination.')
+  }
+  const result = await database.collection('homework_destinations').deleteOne({ _id: body.destinationId })
+  if (result.deletedCount !== 1) throw new HttpError(404, 'The custom homework destination was not found.')
+  sendJson(res, 200, { success: true })
+}
 
 function safeFilePart(value) {
   return value
@@ -67,6 +165,7 @@ async function listSubmissions(req, res, database) {
     .toArray()
   sendJson(res, 200, {
     submissions: submissions.map(submission => publicSubmission(submission, account.role !== 'student')),
+    destinations: await getDestinations(database),
     driveConfigured: isConfigured('GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID'),
   })
 }
@@ -77,7 +176,9 @@ async function submitHomework(req, res, database, account) {
   if (!studentName || studentName.length > 100) {
     throw new HttpError(400, 'Enter a student name between 1 and 100 characters.')
   }
-  if (!DOCUMENT_TYPES.has(body.documentType)) throw new HttpError(400, 'Choose a valid document type.')
+  if (typeof body.destinationId !== 'string' || body.destinationId.length > 64) {
+    throw new HttpError(400, 'Choose a valid homework destination.')
+  }
   const data = decodeImage(body.contentType, body.data)
 
   const recentCount = await database.collection('homework_submissions').countDocuments({
@@ -88,8 +189,20 @@ async function submitHomework(req, res, database, account) {
     throw new HttpError(429, 'The daily homework image upload limit has been reached.')
   }
 
-  const parentFolderId = requiredEnvironment('GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID')
-  const folderId = await findOrCreateFolder(body.documentType, parentFolderId)
+  const defaultDestination = DEFAULT_DESTINATIONS.find(destination => destination.id === body.destinationId)
+  let destination
+  if (defaultDestination) {
+    const rootFolderId = requiredEnvironment('GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID')
+    destination = {
+      name: defaultDestination.name,
+      folderId: await findOrCreateFolder(defaultDestination.name, rootFolderId),
+    }
+  } else {
+    const storedDestination = await database.collection('homework_destinations')
+      .findOne({ _id: body.destinationId })
+    if (!storedDestination) throw new HttpError(400, 'Choose a current homework destination.')
+    destination = { name: storedDestination.name, folderId: storedDestination.folderId }
+  }
   const extension = EXTENSIONS[body.contentType]
   const createdAt = new Date()
   const fileName = `${safeFilePart(studentName)}_${createdAt.toISOString().replace(/[:.]/g, '-')}_${randomUUID().slice(0, 8)}.${extension}`
@@ -97,13 +210,13 @@ async function submitHomework(req, res, database, account) {
     name: fileName,
     mimeType: body.contentType,
     data,
-    parentId: folderId,
+    parentId: destination.folderId,
   })
   const submission = {
     _id: randomUUID(),
     studentId: account.id,
     studentName,
-    documentType: body.documentType,
+    documentType: destination.name,
     fileName: driveFile.name,
     driveFileId: driveFile.id,
     createdAt,
@@ -128,12 +241,28 @@ module.exports = async function handler(req, res) {
       await listSubmissions(req, res, database)
       return
     }
+    if (!['POST', 'DELETE'].includes(req.method)) {
+      res.setHeader('Allow', 'GET, POST, DELETE')
+      sendJson(res, 405, { error: 'Method not allowed.' })
+      return
+    }
+    assertSameOrigin(req)
+    const url = new URL(req.url, 'http://localhost')
+    if (url.searchParams.get('operation') === 'destinations') {
+      const account = await requireAccount(req, res, database, ['admin'])
+      if (!account) return
+      if (req.method === 'POST') {
+        await addDestination(req, res, database, account)
+        return
+      }
+      await removeDestination(req, res, database)
+      return
+    }
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'GET, POST')
       sendJson(res, 405, { error: 'Method not allowed.' })
       return
     }
-    assertSameOrigin(req)
     const account = await requireAccount(req, res, database, ['student'])
     if (!account) return
     await submitHomework(req, res, database, account)
@@ -142,6 +271,7 @@ module.exports = async function handler(req, res) {
   }
 }
 
-module.exports.DOCUMENT_TYPES = [...DOCUMENT_TYPES]
+module.exports.DEFAULT_DESTINATIONS = DEFAULT_DESTINATIONS.map(({ id, name }) => ({ id, name }))
 module.exports.MAX_IMAGE_SIZE = MAX_IMAGE_SIZE
 module.exports.decodeImage = decodeImage
+module.exports.parseFolderId = parseFolderId

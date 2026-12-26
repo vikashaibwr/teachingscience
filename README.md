@@ -96,30 +96,32 @@ Each bank must contain a non-empty `questions` array. Question entries use `ques
 
 ### Subject exams and homework submissions
 
-Signed-in students can open **Test** to take published Standard X exams and review their own scores and answer explanations. Administrators and teachers can generate a random exam from the selected subject's question-bank JSON files and published course MCQs. Only subjects with available questions are offered. Exams are published to all active student accounts. Teachers can review results only for exams they created; administrators can review all results. Scores and answers are calculated and saved by the backend in MongoDB; answer keys are not sent to students before submission.
+Signed-in students can open **Test** to take published Standard X exams and review their own scores and answer explanations. Administrators and teachers can choose any subject and generate an exam randomly from saved question banks and published course MCQs, or paste custom JSON for that exam only. Subjects without saved questions require custom JSON. The JSON format is an object containing a `questions` array; each question needs `question`, 2–8 string `options`, and a zero-based `correctIndex`, with optional `explanation`. A custom array can contain 1–100 questions; the selected question count samples from that array. Custom JSON does not modify shared question banks or previously published exams.
+
+Staff can publish an exam immediately or schedule a future start using their local time zone. Students see scheduled exam details but not the questions before opening time; the backend rejects attempts before the scheduled start. The exam-start time is separate from the existing per-question or total exam timer. Students and teachers receive an in-app notification when a test is scheduled and when it opens; browser push is sent to users who enabled it. While users are active, the app checks for newly opened exams about every 30–60 seconds. The daily Vercel Cron also processes overdue start notifications as a fallback; Hobby-plan Cron timing is not exact, but the exam itself opens at its configured server time. Exams are published to all active student accounts. Teachers can review results only for exams they created; administrators can review all results. Scores and answers are calculated and saved by the backend in MongoDB; answer keys are not sent to students before submission.
 
 Before an exam starts, the student sees the timing instructions and can explicitly opt in to video-only recording from available front/rear cameras. No audio is recorded. Camera permission is requested by the browser; if the rear camera is unavailable, the front camera is used, and students can take the test without recording. Opt-in recordings are uploaded after submission to a private Google Drive folder and automatically deleted after 30 days by the daily Vercel Cron job. The student can review their score; teachers see scores only for their own exams, and administrators can review all scores. Camera files remain private in Drive: share the Drive folders with staff who need to review them.
 
-Signed-in students can use the **Homework** section to enter their name, choose Homework, Assignment, Project, or Other, and upload one JPEG, PNG, or WebP image up to 3 MB. The backend verifies the image and account, then saves it in a Google Drive subfolder matching the selected document type. The file name includes a sanitized student name, timestamp, and unique suffix. Students see their submissions; teachers and administrators can open submissions from the staff view.
+Signed-in students can use the **Homework** section to enter their name, select a destination folder, and upload one JPEG, PNG, or WebP image up to 3 MB. The default destinations are Essay Writing, Letter Writing, Notes & Study Material, Question Papers & Practice Sets, Report & News Writing, Speech & Dialogue Writing, Story Writing & Expansion of Ideas, and Summary Writing. Files are saved in the matching existing folder under the configured `science_x` Drive folder. Administrators can add more destinations in the Homework section by entering a display name and Shared Drive folder URL; the server verifies that the service account can access the folder. Removing a destination only removes it from the student choices—it does not delete the Drive folder or its files. The file name includes a sanitized student name, timestamp, and unique suffix. Students see their submissions; teachers and administrators can open submissions from the staff view.
 
 #### Configure private Google Drive storage
 
 The exam and homework flows use the Google Drive API through a server-side service account. They do not use a public Google Form and never expose Drive credentials in browser code.
 
 1. Enable the Google Drive API in a Google Cloud project and create a service account.
-2. Create a Google Shared Drive and add the service account as a member with permission to create and delete files. Create a Homework root folder and an Exam Recordings root folder inside that Shared Drive. Share the relevant folders with staff who need to review the files.
+2. Put the existing `science_x` folder and its homework destination folders in a Google Shared Drive. Add the service account as a member with permission to create and delete files (Content Manager is suitable). Create a separate Exam Recordings root folder inside a Shared Drive. Share the relevant folders with staff who need to review the files.
 3. Configure these server-only Vercel environment variables (and local `.env.local` values when testing locally):
 
    | Variable | Purpose |
    | --- | --- |
    | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Service account identity |
    | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key; keep secret and preserve newlines |
-   | `GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID` | Drive folder ID used for document-type subfolders |
+   | `GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID` | ID of the `science_x` folder containing the existing homework destination folders |
    | `GOOGLE_DRIVE_RECORDINGS_ROOT_FOLDER_ID` | Drive folder ID used for subject and exam subfolders |
    | `CRON_SECRET` | Random secret of at least 32 bytes for the daily recording-retention job |
 
    The Drive folder ID is the part after `/folders/` in its URL. Keep all service account keys and the cron secret out of source control; never put them in `VITE_*` variables. Generate a cron secret with `openssl rand -base64 48`.
-4. Redeploy after configuring the variables. The daily cron removes Drive videos after their 30-day retention period. The homework upload form and video recording remain unavailable until their corresponding Drive configuration is present.
+4. Redeploy after configuring the variables. The daily cron removes Drive videos after their 30-day retention period. The homework upload form and video recording remain unavailable until their corresponding Drive configuration is present. To add a homework destination later, open **Homework** as an administrator and enter the folder's display name and Drive folder URL. If it is in another Shared Drive, add the service account to that Shared Drive first.
 
 Course uploads are scoped by section and subject. PDF uploads support files up to 25 MB and 100 pages and are stored in a separate GridFS bucket. MCQ JSON must use this shape:
 

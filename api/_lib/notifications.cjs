@@ -151,12 +151,55 @@ async function sendStudentPushNotifications(database, notification) {
   return { configured: true, subscribers: records.length, sent, failed }
 }
 
+async function publishDueExamNotifications(database) {
+  const now = new Date()
+  const dueExams = await database.collection('exams')
+    .find({
+      published: true,
+      startsAt: { $lte: now },
+      startNotificationSentAt: { $exists: false },
+    })
+    .sort({ startsAt: 1 })
+    .limit(100)
+    .toArray()
+
+  for (const exam of dueExams) {
+    const notification = createStudentNotification({
+      type: 'exam',
+      title: `Test now open: ${exam.title}`,
+      body: `${exam.subjectName} test is available now. Open Test to begin.`,
+      section: 'tests',
+    })
+    notification._id = `exam-start-${exam._id}`
+
+    let inserted = true
+    try {
+      await database.collection('notifications').insertOne(notification)
+    } catch (error) {
+      if (error.code !== 11000) throw error
+      inserted = false
+    }
+
+    await database.collection('exams').updateOne(
+      {
+        _id: exam._id,
+        published: true,
+        startsAt: { $lte: now },
+        startNotificationSentAt: { $exists: false },
+      },
+      { $set: { startNotificationSentAt: now } },
+    )
+    if (inserted) await sendStudentPushNotifications(database, notification)
+  }
+}
+
 async function requireStudent(req, res, database) {
   return requireAccount(req, res, database, ['student', 'teacher', 'admin'])
 }
 
 async function handleNotifications(req, res, database, account) {
   if (req.method === 'GET') {
+    await publishDueExamNotifications(database)
     const records = await database.collection('notifications')
       .find({ expiresAt: { $gt: new Date() } })
       .sort({ createdAt: -1 })
@@ -277,6 +320,7 @@ async function handler(req, res) {
 module.exports = {
   createStudentNotification,
   handler,
+  publishDueExamNotifications,
   sendStudentPushNotifications,
   validatePushEndpoint,
   validatePushSubscription,

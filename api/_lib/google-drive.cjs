@@ -107,6 +107,18 @@ async function findOrCreateFolder(name, parentId) {
   return folder.id
 }
 
+async function getSharedDriveFolder(folderId) {
+  const file = await driveRequest(
+    `${DRIVE_API}/files/${encodeURIComponent(folderId)}?supportsAllDrives=true&fields=id,name,mimeType,trashed,driveId,capabilities(canAddChildren)`,
+  )
+  if (!file) throw new HttpError(404, 'The folder was not found or the service account cannot access it.')
+  if (file.mimeType !== 'application/vnd.google-apps.folder' || file.trashed || !file.driveId ||
+    !file.capabilities?.canAddChildren) {
+    throw new HttpError(400, 'Choose an active Shared Drive folder where the service account can add files.')
+  }
+  return { id: file.id, name: file.name, driveId: file.driveId }
+}
+
 async function uploadFile({ name, mimeType, data, parentId }) {
   const form = new FormData()
   form.append('metadata', new Blob([JSON.stringify({
@@ -133,6 +145,7 @@ async function deleteFile(fileId) {
 module.exports = {
   deleteFile,
   findOrCreateFolder,
+  getSharedDriveFolder,
   isConfigured,
   requiredEnvironment,
   uploadFile,

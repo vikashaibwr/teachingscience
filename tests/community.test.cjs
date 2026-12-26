@@ -87,6 +87,7 @@ const database = {
     if (name === 'community_questions') return questionCollection
     if (name === 'community_answers') return answerCollection
     if (name === 'notifications') return notificationCollection
+    if (name === 'exams') return collection([])
     if (name === 'push_subscriptions') return collection([])
     if (name === 'community_media.files') return mediaFilesCollection
     if (name === 'notification_reads') return collection([])

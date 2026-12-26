@@ -467,7 +467,8 @@ function StudentNotificationCenter({ account, openSubject, openChapter, navigate
       setError(markError.message)
     }
     setOpen(false)
-    if (notification.questionId || notification.section === 'community') navigate('community')
+    if (notification.type === 'exam') navigate('tests')
+    else if (notification.questionId || notification.section === 'community') navigate('community')
     else if (notification.chapterId) openChapter(notification.chapterId)
     else if (notification.subjectId && notification.section) {
       openSubject(notification.subjectId, notification.section)
@@ -758,7 +759,9 @@ function App() {
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
     const handleServiceWorkerMessage = event => {
-      if (event.data?.type === 'science-navigate' && event.data.section === 'community') navigate('community')
+      if (event.data?.type !== 'science-navigate') return
+      if (event.data.section === 'community') navigate('community')
+      else if (event.data.section === 'tests') navigate('tests')
     }
     navigator.serviceWorker.addEventListener('message', handleServiceWorkerMessage)
     return () => navigator.serviceWorker.removeEventListener('message', handleServiceWorkerMessage)

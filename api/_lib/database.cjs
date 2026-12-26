@@ -87,6 +87,7 @@ async function getDatabase() {
       database.collection('community_answers').createIndex({ authorId: 1, createdAt: -1 }),
       database.collection('community_answers').createIndex({ questionId: 1, status: 1, verifiedAt: -1 }),
       database.collection('exams').createIndex({ published: 1, createdAt: -1 }),
+      database.collection('exams').createIndex({ published: 1, startsAt: 1, startNotificationSentAt: 1 }),
       database.collection('exams').createIndex({ createdById: 1, createdAt: -1 }),
       database.collection('exam_attempts').createIndex({ studentId: 1, submittedAt: -1 }),
       database.collection('exam_attempts').createIndex({ examId: 1, status: 1, submittedAt: -1 }),
@@ -106,6 +107,9 @@ async function getDatabase() {
       ),
       database.collection('homework_submissions').createIndex({ studentId: 1, createdAt: -1 }),
       database.collection('homework_submissions').createIndex({ documentType: 1, createdAt: -1 }),
+      database.collection('homework_destinations').createIndex({ nameKey: 1 }, { unique: true }),
+      database.collection('homework_destinations').createIndex({ folderId: 1 }, { unique: true }),
+      database.collection('homework_destinations').createIndex({ createdAt: 1 }),
     ])
   }
 

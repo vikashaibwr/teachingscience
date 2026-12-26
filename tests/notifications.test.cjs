@@ -31,6 +31,11 @@ const notificationCollection = {
     return { sort() { return this }, limit() { return this }, async toArray() { return records } }
   },
 }
+const examCollection = {
+  find() {
+    return { sort() { return this }, limit() { return this }, async toArray() { return [] } }
+  },
+}
 const notificationReadCollection = {
   find(filter) {
     return {
@@ -50,6 +55,7 @@ databaseModule.getDatabase = async () => ({
       if (name === 'users') return userCollection
       if (name === 'notifications') return notificationCollection
       if (name === 'notification_reads') return notificationReadCollection
+      if (name === 'exams') return examCollection
       throw new Error(`Unexpected collection: ${name}`)
     },
   },

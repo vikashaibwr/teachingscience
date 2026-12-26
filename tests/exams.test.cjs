@@ -9,6 +9,9 @@ const originalEnvironment = {
   GOOGLE_SERVICE_ACCOUNT_EMAIL: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY,
   GOOGLE_DRIVE_RECORDINGS_ROOT_FOLDER_ID: process.env.GOOGLE_DRIVE_RECORDINGS_ROOT_FOLDER_ID,
+  VAPID_PUBLIC_KEY: process.env.VAPID_PUBLIC_KEY,
+  VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+  VAPID_SUBJECT: process.env.VAPID_SUBJECT,
 }
 const collections = {
   users: [],
@@ -16,6 +19,8 @@ const collections = {
   exams: [],
   exam_attempts: [],
   exam_recordings: [],
+  notifications: [],
+  push_subscriptions: [],
 }
 
 function matches(document, filter) {
@@ -24,6 +29,7 @@ function matches(document, filter) {
     if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
       if ('$in' in expected) return expected.$in.includes(actual)
       if ('$lte' in expected) return actual <= expected.$lte
+      if ('$exists' in expected) return expected.$exists ? actual !== undefined : actual === undefined
       return false
     }
     return actual === expected
@@ -63,7 +69,15 @@ const database = {
   },
 }
 
-databaseModule.getDatabase = async () => ({ database })
+const client = {
+  startSession() {
+    return {
+      async withTransaction(callback) { return callback() },
+      async endSession() {},
+    }
+  },
+}
+databaseModule.getDatabase = async () => ({ client, database })
 const handler = require('../api/_lib/course-content/exams.cjs')
 const subjects = require('../src/subjects.json')
 const teacher = { _id: 'teacher-1', name: 'Teacher One', email: 'teacher@example.test', role: 'teacher', status: 'active', sessionVersion: 0 }
@@ -75,6 +89,9 @@ let otherStudentCookie
 
 before(() => {
   process.env.ADMIN_SESSION_SECRET = 'exam-test-session-secret-with-more-than-32-bytes'
+  delete process.env.VAPID_PUBLIC_KEY
+  delete process.env.VAPID_PRIVATE_KEY
+  delete process.env.VAPID_SUBJECT
   collections.users.push(teacher, student, otherStudent)
   teacherCookie = auth.createUserSessionCookie(teacher).split(';')[0]
   studentCookie = auth.createUserSessionCookie(student).split(';')[0]
@@ -85,6 +102,7 @@ beforeEach(() => {
   collections.exams.length = 0
   collections.exam_attempts.length = 0
   collections.exam_recordings.length = 0
+  collections.notifications.length = 0
   collections.content_items.length = 0
 })
 
@@ -217,6 +235,121 @@ test('exam generation rejects unsupported subjects and invalid timer limits', as
   })
   assert.equal(invalidTimer.status, 400)
   assert.ok(subjects.some(subject => subject.id === 'english'))
+})
+
+test('all subjects are listed and custom JSON creates an exam without a saved question bank', async () => {
+  const dashboard = await call({ cookie: teacherCookie })
+  assert.deepEqual(
+    dashboard.body.subjects.map(subject => subject.id),
+    subjects.map(subject => subject.id),
+  )
+
+  const generated = await call({
+    method: 'POST',
+    operation: 'create',
+    cookie: teacherCookie,
+    body: {
+      subjectId: 'civics',
+      questionCount: 1,
+      timerMode: 'none',
+      questionsJson: JSON.stringify({
+        questions: [{
+          question: 'What is a constitution?',
+          options: ['A set of fundamental laws', 'A weather report'],
+          correctIndex: 0,
+          explanation: 'It establishes fundamental rules and principles.',
+        }],
+      }),
+    },
+  })
+
+  assert.equal(generated.status, 201)
+  assert.equal(generated.body.exam.subjectId, 'civics')
+  assert.equal(generated.body.exam.questionCount, 1)
+  assert.equal(generated.body.exam.questions[0].question, 'What is a constitution?')
+  assert.equal('correctIndex' in generated.body.exam.questions[0], false)
+  assert.equal(collections.notifications.length, 1)
+})
+
+test('custom question JSON is validated before publishing', async () => {
+  const malformedJson = await call({
+    method: 'POST',
+    operation: 'create',
+    cookie: teacherCookie,
+    body: { subjectId: 'civics', questionsJson: '{bad json' },
+  })
+  assert.equal(malformedJson.status, 400)
+  assert.match(malformedJson.body.error, /valid JSON/)
+
+  const invalidQuestion = await call({
+    method: 'POST',
+    operation: 'create',
+    cookie: teacherCookie,
+    body: {
+      subjectId: 'civics',
+      questionsJson: JSON.stringify({
+        questions: [{ question: 'Question?', options: ['A', 'B'], correctIndex: 5 }],
+      }),
+    },
+  })
+  assert.equal(invalidQuestion.status, 400)
+  assert.equal(collections.exams.length, 0)
+})
+
+test('scheduled exams notify staff and students and remain locked until their start time', async () => {
+  const startsAt = new Date(Date.now() + 60_000)
+  const generated = await call({
+    method: 'POST',
+    operation: 'create',
+    cookie: teacherCookie,
+    body: {
+      subjectId: 'english',
+      questionCount: 1,
+      timerMode: 'none',
+      startsAt: startsAt.toISOString(),
+    },
+  })
+  assert.equal(generated.status, 201)
+  assert.equal(generated.body.exam.startsAt, startsAt.toISOString())
+  assert.match(collections.notifications[0].body, /opens .* \(UTC\)/)
+
+  const studentDashboard = await call({ cookie: studentCookie })
+  const scheduledExam = studentDashboard.body.exams[0]
+  assert.equal(scheduledExam.questions.length, 0)
+
+  const started = await call({
+    method: 'POST',
+    operation: 'start',
+    cookie: studentCookie,
+    body: { examId: scheduledExam.id },
+  })
+  assert.equal(started.status, 409)
+})
+
+test('opening a scheduled exam releases its questions and sends one start notification', async () => {
+  const created = await call({
+    method: 'POST',
+    operation: 'create',
+    cookie: teacherCookie,
+    body: {
+      subjectId: 'english',
+      questionCount: 1,
+      timerMode: 'none',
+      startsAt: new Date(Date.now() + 60_000).toISOString(),
+    },
+  })
+  const exam = collections.exams[0]
+  exam.startsAt = new Date(Date.now() - 1_000)
+
+  const firstDashboard = await call({ cookie: studentCookie })
+  assert.equal(firstDashboard.body.exams[0].questions.length, 1)
+  assert.ok(exam.startNotificationSentAt)
+
+  await call({ cookie: teacherCookie })
+  const startNotifications = collections.notifications.filter(notification => notification._id === `exam-start-${exam._id}`)
+  assert.equal(startNotifications.length, 1)
+  assert.match(startNotifications[0].title, /now open/)
+  assert.equal(created.status, 201)
 })
 
 test('late total-test submissions are marked timed out and receive no score', async () => {

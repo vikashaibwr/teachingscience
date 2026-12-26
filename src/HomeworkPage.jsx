@@ -41,13 +41,18 @@ function readImage(file) {
 
 function HomeworkPage({ account }) {
   const isStudent = account.role === 'student'
+  const isAdmin = account.role === 'admin'
   const [studentName, setStudentName] = useState(account.name || '')
-  const [documentType, setDocumentType] = useState('Homework')
+  const [destinationId, setDestinationId] = useState('')
+  const [destinations, setDestinations] = useState([])
+  const [destinationName, setDestinationName] = useState('')
+  const [folderUrl, setFolderUrl] = useState('')
   const [file, setFile] = useState(null)
   const [submissions, setSubmissions] = useState([])
   const [homeworkEnabled, setHomeworkEnabled] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [destinationBusy, setDestinationBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const fileInputRef = useRef(null)
@@ -58,6 +63,8 @@ function HomeworkPage({ account }) {
     try {
       const result = await requestJson('/api/course-content?action=homework')
       setSubmissions(result.submissions || [])
+      setDestinations(result.destinations || [])
+      setDestinationId(current => current || result.destinations?.[0]?.id || '')
       setHomeworkEnabled(Boolean(result.driveConfigured))
     } catch (loadError) {
       setError(loadError.message)
@@ -107,7 +114,7 @@ function HomeworkPage({ account }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           studentName,
-          documentType,
+          destinationId,
           contentType: file.type,
           data,
         }),
@@ -121,6 +128,48 @@ function HomeworkPage({ account }) {
       setError(submitError.message)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function addDestination(event) {
+    event.preventDefault()
+    setDestinationBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const result = await requestJson('/api/course-content?action=homework&operation=destinations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: destinationName, folderUrl }),
+      })
+      setNotice(`${result.destination.name} was added to the homework destinations.`)
+      setDestinationName('')
+      setFolderUrl('')
+      await loadSubmissions()
+    } catch (addError) {
+      setError(addError.message)
+    } finally {
+      setDestinationBusy(false)
+    }
+  }
+
+  async function removeDestination(destination) {
+    setDestinationBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await requestJson('/api/course-content?action=homework&operation=destinations', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ destinationId: destination.id }),
+      })
+      setNotice(`${destination.name} was removed from the homework destinations. The Drive folder and existing submissions were not deleted.`)
+      setDestinationId(current => current === destination.id ? '' : current)
+      await loadSubmissions()
+    } catch (removeError) {
+      setError(removeError.message)
+    } finally {
+      setDestinationBusy(false)
     }
   }
 
@@ -139,6 +188,33 @@ function HomeworkPage({ account }) {
     </header>
     {notice && <p className="admin-message" role="status">{notice}</p>}
     {error && <p className="admin-error" role="alert">{error}</p>}
+    {isAdmin && <section className="panel homework-destination-panel">
+      <div>
+        <span className="eyebrow">HOMEWORK SETTINGS</span>
+        <h2>Drive destinations</h2>
+        <p>Add another existing folder from a Shared Drive the service account can access.</p>
+      </div>
+      {!homeworkEnabled && !loading && <p className="admin-help">Configure the private Drive connection before adding destinations.</p>}
+      <form className="homework-destination-form" onSubmit={addDestination}>
+        <label>Student-facing destination name
+          <input value={destinationName} onChange={event => setDestinationName(event.target.value)} maxLength={100} required />
+        </label>
+        <label>Shared Drive folder URL or ID
+          <input value={folderUrl} onChange={event => setFolderUrl(event.target.value)} placeholder="https://drive.google.com/drive/folders/…" required />
+        </label>
+        <button className="primary" type="submit"
+          disabled={!homeworkEnabled || destinationBusy || !destinationName.trim() || !folderUrl.trim()}>
+          {destinationBusy ? 'Saving…' : 'Add destination'}
+        </button>
+      </form>
+      <div className="homework-destination-list">
+        {destinations.map(destination => <div key={destination.id}>
+          <span>{destination.name}{destination.isDefault ? ' · default folder' : ''}</span>
+          {!destination.isDefault && <button className="secondary" type="button" disabled={destinationBusy}
+            onClick={() => void removeDestination(destination)}>Remove</button>}
+        </div>)}
+      </div>
+    </section>}
     {isStudent && <section className="panel homework-upload-panel">
       <div><span className="eyebrow">NEW SUBMISSION</span><h2>Save homework</h2></div>
       {!homeworkEnabled && !loading && <p className="admin-help">Google Drive homework storage is not configured yet. Ask an administrator to configure the private Drive connection.</p>}
@@ -146,19 +222,16 @@ function HomeworkPage({ account }) {
         <label>Student name
           <input value={studentName} onChange={event => setStudentName(event.target.value)} required maxLength={100} />
         </label>
-        <label>Document type
-          <select value={documentType} onChange={event => setDocumentType(event.target.value)}>
-            <option>Homework</option>
-            <option>Assignment</option>
-            <option>Project</option>
-            <option>Other</option>
+        <label>Homework destination
+          <select value={destinationId} onChange={event => setDestinationId(event.target.value)} required>
+            {destinations.map(destination => <option key={destination.id} value={destination.id}>{destination.name}</option>)}
           </select>
         </label>
         <label>Homework image
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} required />
           <small>JPEG, PNG, or WebP · up to 3 MB</small>
         </label>
-        <button className="primary" type="submit" disabled={!homeworkEnabled || busy || !studentName.trim() || !file}>
+        <button className="primary" type="submit" disabled={!homeworkEnabled || busy || !studentName.trim() || !destinationId || !file}>
           <FileUp size={16} />{busy ? 'Saving…' : 'Upload homework'}
         </button>
       </form>

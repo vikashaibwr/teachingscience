@@ -182,6 +182,9 @@ main { margin-left: 236px; min-height: 100vh; }
 .test-create-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .test-create-form label,.homework-upload-form label{display:grid;gap:5px;color:#59667a;font-size:11px;font-weight:600}
 .test-create-form input,.test-create-form select,.homework-upload-form input:not([type=file]),.homework-upload-form select{min-width:0;padding:9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#354156;font:inherit}
+.test-create-form .test-question-json-field{grid-column:1/-1}
+.test-create-form textarea{width:100%;min-width:0;padding:10px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#354156;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;resize:vertical}
+.test-create-form label small{color:#7d889a;font-size:10px;font-weight:400;line-height:1.5}
 .test-create-form button{justify-self:start}
 .test-create-panel>.admin-help{margin:0}
 .test-list{display:grid;gap:10px;margin-top:22px}
@@ -228,6 +231,16 @@ main { margin-left: 236px; min-height: 100vh; }
 .homework-upload-form input[type=file]{font:inherit;font-size:11px}
 .homework-upload-form label small{color:#7d889a;font-size:10px;font-weight:400}
 .homework-upload-form button{justify-self:start}
+.homework-destination-panel{display:grid;gap:14px;padding:18px}
+.homework-destination-panel h2{margin:4px 0;font-size:16px}
+.homework-destination-panel p{margin:5px 0;color:#7d889a;font-size:11px;line-height:1.5}
+.homework-destination-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.homework-destination-form label{display:grid;gap:5px;color:#59667a;font-size:11px;font-weight:600}
+.homework-destination-form input{min-width:0;padding:9px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#354156;font:inherit}
+.homework-destination-form button{justify-self:start}
+.homework-destination-list{display:grid;gap:7px}
+.homework-destination-list>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:11px}
+.homework-destination-list button{min-height:32px;padding:0 10px;font-size:10px}
 .homework-submissions{display:grid;gap:10px;margin-top:22px}
 .homework-submissions h2{margin:4px 0;font-size:16px}
 .homework-submission-row>div{min-width:0}
@@ -272,6 +285,12 @@ main { margin-left: 236px; min-height: 100vh; }
 [data-theme="dark"] .test-tabs{border-color:#30394a}
 [data-theme="dark"] .test-create-form label,[data-theme="dark"] .homework-upload-form label{color:#c6cfdd}
 [data-theme="dark"] .test-create-form input,[data-theme="dark"] .test-create-form select,[data-theme="dark"] .homework-upload-form input:not([type=file]),[data-theme="dark"] .homework-upload-form select{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
+[data-theme="dark"] .test-create-form textarea{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
+[data-theme="dark"] .test-create-form label small{color:#b4bfd0}
+[data-theme="dark"] .homework-destination-panel,[data-theme="dark"] .homework-destination-list>div{background:#202735;border-color:#30394a;color:#dce3ef}
+[data-theme="dark"] .homework-destination-form label{color:#c6cfdd}
+[data-theme="dark"] .homework-destination-form input{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
+[data-theme="dark"] .homework-destination-panel p{color:#b4bfd0}
 [data-theme="dark"] .test-exam-card,[data-theme="dark"] .test-result-row,[data-theme="dark"] .homework-submission-row,[data-theme="dark"] .test-instructions,[data-theme="dark"] .test-result-final,[data-theme="dark"] .test-active-question,[data-theme="dark"] .homework-upload-panel{background:#202735;border-color:#30394a;color:#dce3ef}
 [data-theme="dark"] .test-page-heading p,[data-theme="dark"] .test-instructions p,[data-theme="dark"] .test-result-review p{color:#b4bfd0}
 [data-theme="dark"] .test-exam-card p,[data-theme="dark"] .test-exam-card small,[data-theme="dark"] .test-result-summary span,[data-theme="dark"] .test-result-summary small,[data-theme="dark"] .homework-submission-row span,[data-theme="dark"] .homework-submission-row small,[data-theme="dark"] .test-camera-consent small{color:#b4bfd0}
@@ -846,6 +865,7 @@ html[data-text-size="largest"] main .lesson :is(p,li,button,label,small,summary)
 @media(max-width:700px){
   .test-page-heading,.test-running-header{align-items:flex-start;flex-direction:column}
   .test-create-form,.homework-upload-form{grid-template-columns:minmax(0,1fr)}
+  .homework-destination-form{grid-template-columns:minmax(0,1fr)}
   .homework-upload-form label:nth-child(3){grid-column:auto}
   .test-exam-card,.test-result-row,.homework-submission-row{align-items:flex-start;flex-direction:column}
   .test-result-review{width:100%}

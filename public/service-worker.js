@@ -108,6 +108,7 @@ self.addEventListener('notificationclick', event => {
     }
     const destination = new URL('/', self.location.origin)
     if (data.section === 'community') destination.searchParams.set('open', 'community')
+    else if (data.section === 'tests') destination.pathname = '/tests'
     return self.clients.openWindow(destination.toString())
   }))
 })

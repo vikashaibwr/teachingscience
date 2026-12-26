@@ -109,8 +109,9 @@ async function getQuestionPool(database, subjectId) {
 
 async function getAvailableSubjectIds(database) {
   const available = new Set(readQuestionBanks()
-    .map(bank => bank.subjectId)
-    .filter(subjectId => subjects.some(subject => subject.id === subjectId)))
+    .filter(({ bank, subjectId }) => bank.questions.some(validQuestion) &&
+      subjects.some(subject => subject.id === subjectId))
+    .map(bank => bank.subjectId))
   const publishedItems = await database.collection('content_items')
     .find({ type: 'mcq', status: 'published' })
     .toArray()
@@ -141,4 +142,5 @@ module.exports = {
   getSubjectId,
   readQuestionBanks,
   selectRandomQuestions,
+  validQuestion,
 }

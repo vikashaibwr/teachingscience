@@ -19,6 +19,11 @@ function formatDate(value) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString()
 }
 
+function formatLocalDateTime(value) {
+  const localTime = new Date(value.getTime() - value.getTimezoneOffset() * 60_000)
+  return localTime.toISOString().slice(0, 16)
+}
+
 function TestPage({ account }) {
   const canManage = account.role === 'teacher' || account.role === 'admin'
   const [tab, setTab] = useState(canManage ? 'manage' : 'available')
@@ -36,25 +41,38 @@ function TestPage({ account }) {
   const [questionCount, setQuestionCount] = useState(15)
   const [timerMode, setTimerMode] = useState('per-question')
   const [timeLimitSeconds, setTimeLimitSeconds] = useState(60)
+  const [questionsJson, setQuestionsJson] = useState('')
+  const [startsAtLocal, setStartsAtLocal] = useState('')
+  const [now, setNow] = useState(Date.now())
+  const selectedSubject = availableSubjects.find(subject => subject.id === subjectId)
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true)
-    setError('')
+  const loadDashboard = useCallback(async (quiet = false) => {
+    if (!quiet) {
+      setLoading(true)
+      setError('')
+    }
     try {
       const result = await requestJson('/api/course-content?action=exams')
       setExams(result.exams || [])
       setResults(result.results || [])
       setAvailableSubjects(result.subjects || [])
       setRecordingConfigured(Boolean(result.recordingConfigured))
-      setSubjectId(current => current || result.subjects?.[0]?.id || '')
+      setSubjectId(current => current || result.subjects?.find(subject => subject.hasQuestions)?.id || result.subjects?.[0]?.id || '')
     } catch (loadError) {
       setError(loadError.message)
     } finally {
-      setLoading(false)
+      if (!quiet) setLoading(false)
     }
   }, [])
 
-  useEffect(() => { void loadDashboard() }, [loadDashboard])
+  useEffect(() => {
+    void loadDashboard()
+    const timer = window.setInterval(() => {
+      setNow(Date.now())
+      void loadDashboard(true)
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [loadDashboard])
 
   async function createExam(event) {
     event.preventDefault()
@@ -71,11 +89,17 @@ function TestPage({ account }) {
           questionCount: Number(questionCount),
           timerMode,
           timeLimitSeconds: Number(timeLimitSeconds),
+          questionsJson,
+          startsAt: startsAtLocal ? new Date(startsAtLocal).toISOString() : null,
         }),
       })
-      setNotice(`${result.exam.title} is published for active Standard X students.`)
+      setNotice(result.exam.startsAt
+        ? `${result.exam.title} is scheduled for ${formatDate(result.exam.startsAt)}. Students and teachers have been notified.`
+        : `${result.exam.title} is available now. Students and teachers have been notified.`)
       setTitle('')
       setQuestionCount(15)
+      setQuestionsJson('')
+      setStartsAtLocal('')
       setTab('manage')
       await loadDashboard()
     } catch (createError) {
@@ -127,12 +151,12 @@ function TestPage({ account }) {
     {!loading && canManage && tab === 'manage' && <>
       <section className="panel test-create-panel">
         <div><span className="eyebrow">CREATE AN EXAM</span><h2>Generate a subject test</h2></div>
-        {availableSubjects.length === 0
-          ? <p className="admin-empty">No subject question banks are available. Add or publish MCQ content first.</p>
-          : <form className="test-create-form" onSubmit={createExam}>
+        <form className="test-create-form" onSubmit={createExam}>
             <label>Subject
               <select value={subjectId} onChange={event => setSubjectId(event.target.value)} required>
-                {availableSubjects.map(subject => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+                {availableSubjects.map(subject => <option key={subject.id} value={subject.id}>
+                  {subject.name}{subject.hasQuestions ? '' : ' (custom JSON required)'}
+                </option>)}
               </select>
             </label>
             <label>Test title
@@ -153,15 +177,39 @@ function TestPage({ account }) {
               <input type="number" min="1" max="3600" step="1" value={timeLimitSeconds}
                 onChange={event => setTimeLimitSeconds(event.target.value === '' ? '' : Number(event.target.value))} required />
             </label>}
+            <label className="test-question-json-field">Custom questions JSON (optional)
+              <textarea
+                value={questionsJson}
+                onChange={event => setQuestionsJson(event.target.value)}
+                maxLength={65_000}
+                rows={8}
+                placeholder={'{\n  "questions": [\n    {\n      "question": "Example question?",\n      "options": ["Option A", "Option B", "Option C", "Option D"],\n      "correctIndex": 0,\n      "explanation": "Optional explanation."\n    }\n  ]\n}'}
+                required={!selectedSubject?.hasQuestions}
+              />
+              <small>{selectedSubject?.hasQuestions
+                ? 'Paste JSON to use custom questions for this exam only; leave blank to draw randomly from saved questions.'
+                : 'This subject has no saved questions yet. Paste a JSON object with a questions array to create this exam.'}</small>
+            </label>
+            <label>Scheduled start (optional)
+              <input
+                type="datetime-local"
+                value={startsAtLocal}
+                min={formatLocalDateTime(new Date(now))}
+                onChange={event => setStartsAtLocal(event.target.value)}
+              />
+              <small>Leave blank to publish immediately. Scheduled tests open automatically at this local date and time.</small>
+            </label>
             <button className="primary" type="submit"
               disabled={busy || !subjectId || !Number.isInteger(Number(questionCount)) ||
                 Number(questionCount) < 1 || Number(questionCount) > 100 ||
+                (!selectedSubject?.hasQuestions && !questionsJson.trim()) ||
+                (startsAtLocal && new Date(startsAtLocal).getTime() <= now) ||
                 (timerMode !== 'none' && (!Number.isInteger(Number(timeLimitSeconds)) ||
                   Number(timeLimitSeconds) < 1 || Number(timeLimitSeconds) > 3600))}>
               {busy ? 'Generating…' : 'Generate and publish'}
             </button>
-          </form>}
-        <p className="admin-help">Tests are generated from the selected subject’s question banks and published course MCQs. Published tests are available to active Standard X student accounts.</p>
+        </form>
+        <p className="admin-help">Every subject is available. Tests can draw randomly from saved questions or use the exam-specific JSON you provide. Scheduled exams are hidden from students until their start time; notifications are sent when scheduled and when they open.</p>
       </section>
       <section className="test-list">
         <h2>Tests you manage</h2>
@@ -174,7 +222,11 @@ function TestPage({ account }) {
       <h2>Available tests</h2>
       {exams.length
         ? exams.map(exam => <ExamCard key={exam.id} exam={exam} action={
-          <button className="primary" type="button" onClick={() => setActiveExam(exam)}>Start test</button>
+          <button className="primary" type="button"
+            disabled={exam.startsAt && new Date(exam.startsAt).getTime() > now}
+            onClick={() => setActiveExam(exam)}>
+            {exam.startsAt && new Date(exam.startsAt).getTime() > now ? 'Starts later' : 'Start test'}
+          </button>
         } />)
         : <p className="admin-empty">There are no published tests yet. Check again later.</p>}
     </section>}
@@ -223,6 +275,7 @@ function ExamCard({ exam, action }) {
         : exam.timerMode === 'total-test'
           ? `${exam.totalTimeLimitSeconds}s total`
           : `${exam.questionTimeSeconds}s per question`}</p>
+      {exam.startsAt && <p>Scheduled start: {formatDate(exam.startsAt)}</p>}
       <small>Created by {exam.createdByName} · {formatDate(exam.createdAt)}</small>
     </div>
     {action}

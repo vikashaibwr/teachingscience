@@ -3,6 +3,7 @@ const { requireAccount } = require('../auth.cjs')
 const { getDatabase } = require('../database.cjs')
 const { deleteFile, findOrCreateFolder, requiredEnvironment, uploadFile } = require('../google-drive.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, readRawBody, sendJson } = require('../http.cjs')
+const { publishDueExamNotifications } = require('../notifications.cjs')
 
 const CHUNK_SIZE = 1024 * 1024
 const MAX_RECORDING_SIZE = 20 * 1024 * 1024
@@ -191,6 +192,7 @@ module.exports.cleanupExpired = async function cleanupExpired(req, res) {
       return
     }
     const { database } = await getDatabase()
+    await publishDueExamNotifications(database)
     const expired = await database.collection('exam_recordings')
       .find({ expiresAt: { $lte: new Date() } })
       .toArray()

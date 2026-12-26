@@ -2,10 +2,11 @@ const { randomUUID } = require('node:crypto')
 const subjects = require('../../../src/subjects.json')
 const { requireAccount } = require('../auth.cjs')
 const { getDatabase } = require('../database.cjs')
-const { getAvailableSubjectIds, getQuestionPool, selectRandomQuestions } = require('../exam-banks.cjs')
+const { getAvailableSubjectIds, getQuestionPool, selectRandomQuestions, validQuestion } = require('../exam-banks.cjs')
 const { assertSameOrigin, handleError, HttpError, readJson, sendJson } = require('../http.cjs')
 const { validateSubjectId } = require('../course-content.cjs')
 const { isConfigured } = require('../google-drive.cjs')
+const { createStudentNotification, publishDueExamNotifications, sendStudentPushNotifications } = require('../notifications.cjs')
 
 const MAX_EXAM_QUESTIONS = 100
 const MAX_TIME_SECONDS = 3600
@@ -14,17 +15,20 @@ function requestUrl(req) {
   return new URL(req.url, 'http://localhost')
 }
 
-function publicExam(exam) {
+function publicExam(exam, includeQuestions = true) {
   return {
     id: String(exam._id),
     title: exam.title,
     subjectId: exam.subjectId,
     subjectName: exam.subjectName,
     questionCount: exam.questions.length,
-    questions: exam.questions.map(({ correctIndex, ...question }) => question),
+    questions: includeQuestions
+      ? exam.questions.map(({ correctIndex, ...question }) => question)
+      : [],
     timerMode: exam.timerMode,
     questionTimeSeconds: exam.questionTimeSeconds || null,
     totalTimeLimitSeconds: exam.totalTimeLimitSeconds || null,
+    startsAt: exam.startsAt || null,
     createdByName: exam.createdByName,
     createdAt: exam.createdAt,
   }
@@ -68,6 +72,7 @@ function publicAttempt(attempt, exam, account, recordings = []) {
 async function getExamDashboard(req, res, database) {
   const account = await requireAccount(req, res, database, ['student', 'teacher', 'admin'])
   if (!account) return
+  await publishDueExamNotifications(database)
   const examFilter = account.role === 'teacher' ? { createdById: account.id } : { published: true }
   const exams = await database.collection('exams')
     .find(examFilter)
@@ -101,18 +106,45 @@ async function getExamDashboard(req, res, database) {
     recordingsByAttempt.get(String(attempt._id)) || [],
   ))
   const availableSubjectIds = new Set(await getAvailableSubjectIds(database))
+  const now = new Date()
   sendJson(res, 200, {
-    exams: exams.map(publicExam),
+    exams: exams.map(exam => publicExam(
+      exam,
+      account.role !== 'student' || !exam.startsAt || new Date(exam.startsAt) <= now,
+    )),
     results,
     subjects: subjects
-      .filter(subject => availableSubjectIds.has(subject.id))
-      .map(({ id, name }) => ({ id, name })),
+      .map(({ id, name }) => ({ id, name, hasQuestions: availableSubjectIds.has(id) })),
     recordingConfigured: isConfigured('GOOGLE_DRIVE_RECORDINGS_ROOT_FOLDER_ID'),
   })
 }
 
-async function createExam(req, res, database, account) {
-  const body = await readJson(req, 64 * 1024)
+function getCustomQuestions(value) {
+  if (value === undefined || value === '') return null
+  if (typeof value !== 'string') throw new HttpError(400, 'Custom questions must be supplied as JSON text.')
+  if (!value.trim()) return null
+
+  let parsed
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    throw new HttpError(400, 'Custom questions must be valid JSON.')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.questions)) {
+    throw new HttpError(400, 'Custom question JSON must contain a questions array.')
+  }
+  if (parsed.questions.length < 1 || parsed.questions.length > MAX_EXAM_QUESTIONS) {
+    throw new HttpError(400, `Custom question JSON must contain between 1 and ${MAX_EXAM_QUESTIONS} questions.`)
+  }
+  const invalidIndex = parsed.questions.findIndex(question => !validQuestion(question))
+  if (invalidIndex !== -1) {
+    throw new HttpError(400, `Question ${invalidIndex + 1} in the JSON is invalid. Each question needs text, 2–8 options, and a valid correctIndex.`)
+  }
+  return parsed.questions
+}
+
+async function createExam(req, res, database, account, client) {
+  const body = await readJson(req, 256 * 1024)
   const subjectId = typeof body.subjectId === 'string' ? body.subjectId : ''
   validateSubjectId(subjectId)
   const subject = subjects.find(item => item.id === subjectId)
@@ -132,10 +164,19 @@ async function createExam(req, res, database, account) {
   if (timerMode !== 'none' && (!Number.isInteger(timeLimit) || timeLimit < 1 || timeLimit > MAX_TIME_SECONDS)) {
     throw new HttpError(400, `Time limits must be between 1 and ${MAX_TIME_SECONDS} seconds.`)
   }
+  let startsAt = null
+  if (body.startsAt !== undefined && body.startsAt !== null && body.startsAt !== '') {
+    if (typeof body.startsAt !== 'string' || Number.isNaN(Date.parse(body.startsAt))) {
+      throw new HttpError(400, 'Choose a valid exam start date and time.')
+    }
+    startsAt = new Date(body.startsAt)
+    if (startsAt <= new Date()) throw new HttpError(400, 'The exam start date and time must be in the future.')
+  }
 
-  const questionPool = await getQuestionPool(database, subjectId)
+  const customQuestions = getCustomQuestions(body.questionsJson)
+  const questionPool = customQuestions || await getQuestionPool(database, subjectId)
   if (!questionPool.length) {
-    throw new HttpError(409, `No questions are available for ${subject.name}. Publish question-bank content for this subject first.`)
+    throw new HttpError(409, `No questions are available for ${subject.name}. Paste valid custom question JSON or publish question-bank content first.`)
   }
   const now = new Date()
   const exam = {
@@ -148,14 +189,35 @@ async function createExam(req, res, database, account) {
     timerMode,
     ...(timerMode === 'per-question' ? { questionTimeSeconds: timeLimit } : {}),
     ...(timerMode === 'total-test' ? { totalTimeLimitSeconds: timeLimit } : {}),
+    ...(startsAt ? { startsAt } : {}),
     createdById: account.id,
     createdByName: account.name,
     published: true,
     createdAt: now,
     updatedAt: now,
   }
-  await database.collection('exams').insertOne(exam)
-  sendJson(res, 201, { exam: publicExam(exam) })
+  const notification = createStudentNotification({
+    type: 'exam',
+    title: startsAt ? `Upcoming test: ${title}` : `New test available: ${title}`,
+    body: startsAt
+      ? `${subject.name} test opens ${startsAt.toISOString()} (UTC). It will become available automatically.`
+      : `${subject.name} test is available now. Open Test to begin.`,
+    section: 'tests',
+  })
+  const session = client.startSession()
+  try {
+    await session.withTransaction(async () => {
+      await database.collection('exams').insertOne(exam, { session })
+      await database.collection('notifications').insertOne(notification, { session })
+    })
+  } finally {
+    await session.endSession()
+  }
+  const push = await sendStudentPushNotifications(database, notification)
+  sendJson(res, 201, {
+    exam: publicExam(exam),
+    notificationDelivery: { inApp: true, push },
+  })
 }
 
 async function startAttempt(req, res, database, account) {
@@ -168,6 +230,9 @@ async function startAttempt(req, res, database, account) {
   }
   const exam = await database.collection('exams').findOne({ _id: body.examId, published: true })
   if (!exam) throw new HttpError(404, 'This test is no longer available.')
+  if (exam.startsAt && new Date(exam.startsAt) > new Date()) {
+    throw new HttpError(409, `This test opens ${new Date(exam.startsAt).toISOString()} (UTC).`)
+  }
   const attempt = {
     _id: randomUUID(),
     examId: exam._id,
@@ -266,12 +331,12 @@ module.exports = async function handler(req, res) {
       return
     }
     assertSameOrigin(req)
-    const { database } = await getDatabase()
+    const { client, database } = await getDatabase()
     const operation = requestUrl(req).searchParams.get('operation')
     if (operation === 'create') {
       const account = await requireAccount(req, res, database, ['teacher', 'admin'])
       if (!account) return
-      await createExam(req, res, database, account)
+      await createExam(req, res, database, account, client)
       return
     }
     if (operation === 'start') {
