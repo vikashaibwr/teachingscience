@@ -7,6 +7,10 @@ const handlers = {
   'community-media': require('./_lib/community.cjs').mediaHandler,
   notifications: require('./_lib/notifications.cjs').handler,
   upload: require('./_lib/course-content/upload.cjs'),
+  exams: require('./_lib/course-content/exams.cjs'),
+  homework: require('./_lib/course-content/homework.cjs'),
+  recordings: require('./_lib/course-content/recordings.cjs'),
+  'recording-retention': require('./_lib/course-content/recordings.cjs').cleanupExpired,
 }
 
 module.exports = async function handler(req, res) {

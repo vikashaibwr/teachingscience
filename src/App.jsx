@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  Atom, Bell, BookOpen, Calculator, Check, ChevronRight, CircleUserRound, FlaskConical,
+  Atom, Bell, BookOpen, Calculator, Check, ChevronRight, CircleUserRound, ClipboardList, FileUp, FlaskConical,
   Eye, EyeOff, GraduationCap, Home, Languages, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, Play,
   RotateCcw, Search, Send, Sparkles, Sun, Trophy, X, ZoomIn, ZoomOut
 } from 'lucide-react'
@@ -31,6 +31,8 @@ import {
 import { shuffleAnswers } from './quizUtils.mjs'
 import subjects from './subjects'
 import './account-content.css'
+import TestPage from './TestPage'
+import HomeworkPage from './HomeworkPage'
 
 const ChapterPage = lazy(() => import('./ChapterPage'))
 const EnglishResourcePage = lazy(() => import('./EnglishResourcePage'))
@@ -49,6 +51,8 @@ const navItems = [
   ['teacher', 'AI Teacher', Sparkles],
   ['lab', 'Simulation Lab', FlaskConical],
   ['quiz', 'Assessments', Trophy],
+  ['tests', 'Test', ClipboardList],
+  ['homework', 'Homework', FileUp],
   ['question-bank', 'Question Bank', BookOpen],
   ['community', 'Community Q&A', MessageCircle],
   ['revision', 'Revision', GraduationCap],
@@ -363,6 +367,8 @@ function getInitialPage() {
   return ({
     '/admin': 'admin',
     '/admin/test': 'admin-test',
+    '/tests': 'tests',
+    '/homework': 'homework',
     '/login': 'account',
     '/register': 'account',
     '/reset-password': 'reset-password',
@@ -736,7 +742,12 @@ function App() {
   const navigate = useCallback((next) => {
     setPage(next)
     setSidebar(false)
-    const route = { admin: '/admin', 'admin-test': '/admin/test' }[next]
+    const route = {
+      admin: '/admin',
+      'admin-test': '/admin/test',
+      tests: '/tests',
+      homework: '/homework',
+    }[next]
     if (route) {
       window.history.replaceState(null, '', route)
     } else if (window.location.pathname !== '/' || window.location.search) {
@@ -893,7 +904,7 @@ function App() {
           <p className="nav-label">LEARNING</p>
           {(guestMode
             ? offlineGuest
-              ? navItems.filter(([id]) => !['account', 'community'].includes(id))
+              ? navItems.filter(([id]) => !['account', 'community', 'tests', 'homework'].includes(id))
               : navItems.filter(([id]) => ['home', 'library'].includes(id))
             : navItems).map(([id, label, Icon]) => (
             <button key={id} className={page === id || (page === 'subject-picker' && sectionToOpen === id) ? 'active' : ''} onClick={() => openSection(id)}>
@@ -1009,7 +1020,7 @@ function App() {
           <FasterDocumentViewer navigate={navigate} canManageResources={account?.role === 'teacher' || account?.role === 'admin' || adminSession} />
         </Suspense>}
         {page === 'subject-picker' && <SubjectPicker subjects={subjects} sectionTitle={sectionTitle} openSubject={openSubject} destination={sectionToOpen} guestMode={guestMode} />}
-        {page !== 'home' && page !== 'library' && page !== 'formulas' && page !== 'subject' && page !== 'subject-picker' && page !== 'teacher' && page !== 'community' && <CourseContext subject={subject} navigate={navigate} />}
+        {page !== 'home' && page !== 'library' && page !== 'formulas' && page !== 'subject' && page !== 'subject-picker' && page !== 'teacher' && page !== 'community' && page !== 'tests' && page !== 'homework' && <CourseContext subject={subject} navigate={navigate} />}
         {page === 'dashboard' && (subjectHasContent ? <DashboardPage chapters={chapters} openChapter={openChapter} openQuizChapter={openQuizChapter} progress={progress} completed={completed} quizHistory={quizHistory} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'chapter' && subjectHasContent && (subject.id === 'science2'
           ? <Suspense fallback={<div className="content" role="status">Loading chapter…</div>}>
@@ -1065,6 +1076,8 @@ function App() {
               <Science2QuizPage chapter={chapter} language={lessonLanguage} setLanguage={setLanguage} onQuizComplete={saveQuizAttempt} />
             </Suspense>
           : subjectHasContent ? <QuizPage chapter={chapter} language={lessonLanguage} onQuizComplete={saveQuizAttempt} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'tests' && !guestMode && <TestPage account={account || { name: 'Administrator', role: 'admin' }} />}
+        {page === 'homework' && !guestMode && <HomeworkPage account={account || { name: 'Administrator', role: 'admin' }} />}
         {page === 'question-bank' && (subject.id === 'science2'
           ? <Suspense fallback={<div className="content" role="status">Loading questions…</div>}>
               <Science2QuestionBankPage chapter={chapter} language={lessonLanguage} setLanguage={setLanguage} />

@@ -10,7 +10,8 @@
       "maxDuration": 60
     },
     "api/course-content.js": {
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "befor10th/**/*.json"
     }
   },
   "rewrites": [
@@ -20,6 +21,14 @@
     },
     {
       "source": "/admin",
+      "destination": "/"
+    },
+    {
+      "source": "/tests",
+      "destination": "/"
+    },
+    {
+      "source": "/homework",
       "destination": "/"
     },
     {
@@ -77,6 +86,12 @@
     {
       "source": "/api/notifications",
       "destination": "/api/course-content?action=notifications&operation=notifications"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/course-content?action=recording-retention",
+      "schedule": "0 3 * * *"
     }
   ]
 }

@@ -94,6 +94,33 @@ After signing in at `/admin`, administrators can open **Open random test** or vi
 
 Each bank must contain a non-empty `questions` array. Question entries use `question`, `options`, and a zero-based `correctIndex`; `explanation` is optional. A bank may also include `title` and `subject` metadata. The current question bank is included in Vercel deployments through the function's file-inclusion configuration.
 
+### Subject exams and homework submissions
+
+Signed-in students can open **Test** to take published Standard X exams and review their own scores and answer explanations. Administrators and teachers can generate a random exam from the selected subject's question-bank JSON files and published course MCQs. Only subjects with available questions are offered. Exams are published to all active student accounts. Teachers can review results only for exams they created; administrators can review all results. Scores and answers are calculated and saved by the backend in MongoDB; answer keys are not sent to students before submission.
+
+Before an exam starts, the student sees the timing instructions and can explicitly opt in to video-only recording from available front/rear cameras. No audio is recorded. Camera permission is requested by the browser; if the rear camera is unavailable, the front camera is used, and students can take the test without recording. Opt-in recordings are uploaded after submission to a private Google Drive folder and automatically deleted after 30 days by the daily Vercel Cron job. The student can review their score; teachers see scores only for their own exams, and administrators can review all scores. Camera files remain private in Drive: share the Drive folders with staff who need to review them.
+
+Signed-in students can use the **Homework** section to enter their name, choose Homework, Assignment, Project, or Other, and upload one JPEG, PNG, or WebP image up to 3 MB. The backend verifies the image and account, then saves it in a Google Drive subfolder matching the selected document type. The file name includes a sanitized student name, timestamp, and unique suffix. Students see their submissions; teachers and administrators can open submissions from the staff view.
+
+#### Configure private Google Drive storage
+
+The exam and homework flows use the Google Drive API through a server-side service account. They do not use a public Google Form and never expose Drive credentials in browser code.
+
+1. Enable the Google Drive API in a Google Cloud project and create a service account.
+2. Create a Google Shared Drive and add the service account as a member with permission to create and delete files. Create a Homework root folder and an Exam Recordings root folder inside that Shared Drive. Share the relevant folders with staff who need to review the files.
+3. Configure these server-only Vercel environment variables (and local `.env.local` values when testing locally):
+
+   | Variable | Purpose |
+   | --- | --- |
+   | `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Service account identity |
+   | `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Service account private key; keep secret and preserve newlines |
+   | `GOOGLE_DRIVE_HOMEWORK_ROOT_FOLDER_ID` | Drive folder ID used for document-type subfolders |
+   | `GOOGLE_DRIVE_RECORDINGS_ROOT_FOLDER_ID` | Drive folder ID used for subject and exam subfolders |
+   | `CRON_SECRET` | Random secret of at least 32 bytes for the daily recording-retention job |
+
+   The Drive folder ID is the part after `/folders/` in its URL. Keep all service account keys and the cron secret out of source control; never put them in `VITE_*` variables. Generate a cron secret with `openssl rand -base64 48`.
+4. Redeploy after configuring the variables. The daily cron removes Drive videos after their 30-day retention period. The homework upload form and video recording remain unavailable until their corresponding Drive configuration is present.
+
 Course uploads are scoped by section and subject. PDF uploads support files up to 25 MB and 100 pages and are stored in a separate GridFS bucket. MCQ JSON must use this shape:
 
 ```json

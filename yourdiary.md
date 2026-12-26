@@ -15,3 +15,4 @@ Use this diary as a persistent reminder for future code updates in this reposito
 
 - 2026-12-26: Added optional per-question, total-test, and no-timer modes to the admin random test. Verified the production build and all 46 tests.
 - 2026-12-26: Added pre-exam instructions and confirmation before timers start; selecting an answer now saves it and advances automatically. Updated the admin random-test documentation.
+- 2026-12-26: Added staff-created subject exams with role-scoped student results, explicit video consent and 30-day Drive retention, plus a Drive-backed homework image form. Added the daily retention cron and bundled question banks for the exam dispatcher. Verified the production build, API syntax, config JSON, and all 51 tests.
