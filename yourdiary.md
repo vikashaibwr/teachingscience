@@ -14,3 +14,4 @@ Use this diary as a persistent reminder for future code updates in this reposito
 ## Update log
 
 - 2026-12-26: Added optional per-question, total-test, and no-timer modes to the admin random test. Verified the production build and all 46 tests.
+- 2026-12-26: Added pre-exam instructions and confirmation before timers start; selecting an answer now saves it and advances automatically. Updated the admin random-test documentation.

@@ -176,6 +176,10 @@ main { margin-left: 236px; min-height: 100vh; }
 .admin-test-timing-setup label{display:grid;gap:5px;font-weight:600}
 .admin-test-timing-setup select,.admin-test-timing-setup input{min-width:220px;padding:8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:#354156;font:inherit}
 .admin-test-timing-setup input{min-width:120px}
+.admin-test-ready{display:grid;gap:10px;margin:14px 0;padding:18px;color:#59667a;font-size:12px;line-height:1.6}
+.admin-test-ready h2,.admin-test-ready p{margin:0}
+.admin-test-ready>div{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.admin-test-answer-notice{margin:0 0 12px;color:#286b4d;font-size:11px;font-weight:600}
 .admin-test-results{display:grid;gap:14px;margin:18px 0;padding:18px}
 .admin-test-results h2{margin:6px 0 0;font-size:18px}
 .admin-test-score-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:9px}
@@ -205,6 +209,8 @@ main { margin-left: 236px; min-height: 100vh; }
 [data-theme="dark"] .admin-test-controls,[data-theme="dark"] .admin-test-bank,[data-theme="dark"] .admin-test-results{background:#202735;border-color:#30394a}
 [data-theme="dark"] .admin-test-timing-setup{background:#202735;border-color:#30394a}
 [data-theme="dark"] .admin-test-timing-setup select,[data-theme="dark"] .admin-test-timing-setup input{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
+[data-theme="dark"] .admin-test-ready{background:#202735;border-color:#30394a;color:#c6cfdd}
+[data-theme="dark"] .admin-test-answer-notice{color:#b9e2ca}
 [data-theme="dark"] .admin-test-time-item{border-color:#30394a;color:#c6cfdd}
 [data-theme="dark"] .admin-test-time-item input{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
 [data-theme="dark"] .admin-test-question{border-color:#30394a}
@@ -268,7 +274,7 @@ main { margin-left: 236px; min-height: 100vh; }
 [data-theme="dark"] .subject-placeholder p,[data-theme="dark"] .subject-card small{color:#b4bfd0}
 @media(max-width:980px){.subject-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.course-context{padding-right:20px;padding-left:20px}}
 @media(max-width:700px){.subject-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.subject-card{min-height:165px;padding:12px}.course-context{padding:8px 16px;flex-wrap:wrap;gap:5px}.course-context>span{width:100%}.course-context>strong{font-size:10px}.subject-placeholder{padding:18px}.subject-back-button{margin:10px 0 0}}
-@media(max-width:700px){.admin-heading,.admin-review-head,.admin-publish-actions,.admin-test-controls{align-items:stretch;flex-direction:column}.admin-heading>.secondary{align-self:flex-start;margin:0 0 18px}.admin-page-actions{align-items:stretch;flex-wrap:wrap;margin:0 0 16px}.admin-test-controls>div{flex-wrap:wrap}.admin-test-controls button{flex:1}.admin-test-timing-setup{align-items:stretch;flex-direction:column}.admin-test-timing-setup select,.admin-test-timing-setup input{width:100%;min-width:0}.admin-test-time-item{align-items:stretch;flex-direction:column;gap:8px}.admin-test-time-item input{width:100%}.admin-test-options{grid-template-columns:1fr;margin-left:0}.admin-test-explanation{margin-left:0}.admin-page-head{align-items:stretch;flex-direction:column}.admin-page-head label{width:100%}.admin-published-actions{align-items:stretch;flex-wrap:wrap}.admin-published-actions button{flex:1}.admin-page-review textarea,.admin-published-page textarea{min-height:150px}.admin-login{padding:16px}}
+@media(max-width:700px){.admin-heading,.admin-review-head,.admin-publish-actions,.admin-test-controls{align-items:stretch;flex-direction:column}.admin-heading>.secondary{align-self:flex-start;margin:0 0 18px}.admin-page-actions{align-items:stretch;flex-wrap:wrap;margin:0 0 16px}.admin-test-controls>div{flex-wrap:wrap}.admin-test-controls button{flex:1}.admin-test-timing-setup{align-items:stretch;flex-direction:column}.admin-test-timing-setup select,.admin-test-timing-setup input{width:100%;min-width:0}.admin-test-ready>div{align-items:stretch;flex-direction:column}.admin-test-time-item{align-items:stretch;flex-direction:column;gap:8px}.admin-test-time-item input{width:100%}.admin-test-options{grid-template-columns:1fr;margin-left:0}.admin-test-explanation{margin-left:0}.admin-page-head{align-items:stretch;flex-direction:column}.admin-page-head label{width:100%}.admin-published-actions{align-items:stretch;flex-wrap:wrap}.admin-published-actions button{flex:1}.admin-page-review textarea,.admin-published-page textarea{min-height:150px}.admin-login{padding:16px}}
 [data-theme="dark"] .formula-controls select{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
 [data-theme="dark"] .formula-card p,[data-theme="dark"] .formula-card small,[data-theme="dark"] .formula-library-heading>span{color:#b4bfd0}
 [data-theme="dark"] .formula-empty h2{color:#dce3ef}

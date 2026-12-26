@@ -2144,12 +2144,14 @@ function AdminTestPage({ navigate }) {
   const [tests, setTests] = useState([])
   const [answers, setAnswers] = useState({})
   const [submitted, setSubmitted] = useState(false)
+  const [readyToStart, setReadyToStart] = useState(false)
   const [testStarted, setTestStarted] = useState(false)
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0)
   const [questionTimeLimits, setQuestionTimeLimits] = useState({})
   const [timerMode, setTimerMode] = useState('per-question')
   const [totalTimeLimit, setTotalTimeLimit] = useState(60)
   const [remainingMs, setRemainingMs] = useState(null)
+  const [answerNotice, setAnswerNotice] = useState('')
   const totalDeadlineRef = useRef(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -2177,10 +2179,12 @@ function AdminTestPage({ navigate }) {
       setQuestionCountPerBank(result.questionCountPerBank || 15)
       setAnswers({})
       setSubmitted(false)
+      setReadyToStart(false)
       setTestStarted(false)
       setCurrentQuestionIndex(0)
       setQuestionTimeLimits({})
       setRemainingMs(null)
+      setAnswerNotice('')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -2204,6 +2208,7 @@ function AdminTestPage({ navigate }) {
       setRemainingMs(nextRemainingMs)
       if (nextRemainingMs === 0) {
         window.clearInterval(timer)
+        setAnswerNotice('')
         if (currentQuestionIndex + 1 < allQuestions.length) {
           setCurrentQuestionIndex(index => index + 1)
         } else {
@@ -2271,8 +2276,13 @@ function AdminTestPage({ navigate }) {
     }))
   }
 
-  const startTest = () => {
+  const prepareTest = () => {
     setCurrentQuestionIndex(0)
+    setRemainingMs(null)
+    setReadyToStart(true)
+  }
+
+  const startTest = () => {
     setRemainingMs(timerMode === 'total-test' ? totalTimeLimit * 1000 : null)
     totalDeadlineRef.current = timerMode === 'total-test'
       ? Date.now() + totalTimeLimit * 1000
@@ -2281,7 +2291,18 @@ function AdminTestPage({ navigate }) {
   }
 
   const advanceQuestion = () => {
+    setAnswerNotice('')
     if (currentQuestionIndex + 1 < allQuestions.length) {
+      setCurrentQuestionIndex(index => index + 1)
+    } else {
+      setSubmitted(true)
+    }
+  }
+
+  const selectAnswer = (answerKey, optionIndex) => {
+    setAnswers(current => ({ ...current, [answerKey]: optionIndex }))
+    if (currentQuestionIndex + 1 < allQuestions.length) {
+      setAnswerNotice(`Answer saved. Question ${currentQuestionIndex + 2} is next.`)
       setCurrentQuestionIndex(index => index + 1)
     } else {
       setSubmitted(true)
@@ -2305,7 +2326,7 @@ function AdminTestPage({ navigate }) {
               type="radio"
               name={answerKey}
               checked={isSelected}
-              onChange={() => setAnswers(current => ({ ...current, [answerKey]: optionIndex }))}
+              onChange={() => selectAnswer(answerKey, optionIndex)}
             />
             <span>{option}</span>
           </label>
@@ -2327,8 +2348,10 @@ function AdminTestPage({ navigate }) {
       </div>
     </div>
     <div className="panel admin-test-controls">
-      <span>{!testStarted
-        ? 'Choose a timer or no timer before starting. Timed questions are shown in order.'
+      <span>{!testStarted && !readyToStart
+        ? 'Choose the timer settings, then review the exam instructions before starting.'
+        : readyToStart && !testStarted
+          ? 'Review the instructions. The timer will start only when you begin the exam.'
         : submitted
           ? 'The test is complete. Review answers and see marks by subject.'
           : `Question ${currentQuestionIndex + 1} of ${totalQuestions}.${timerMode === 'none'
@@ -2338,17 +2361,31 @@ function AdminTestPage({ navigate }) {
         <button className="secondary" onClick={generateTests} disabled={loading || (testStarted && !submitted)}>
           {loading ? 'Generating…' : 'Generate new test'}
         </button>
-        {!testStarted && <button className="primary" onClick={startTest}
+        {!testStarted && !readyToStart && <button className="primary" onClick={prepareTest}
           disabled={loading || totalQuestions === 0 || !timeLimitsValid}>
-          Start random test
+          Review exam instructions
         </button>}
         {testStarted && !submitted && <>
-          <button className="secondary" onClick={advanceQuestion}>Next question</button>
+          <button className="secondary" onClick={advanceQuestion}>Skip question</button>
           <button className="primary" onClick={() => setSubmitted(true)}>Submit test</button>
         </>}
       </div>
     </div>
-    {!testStarted && <div className="panel admin-test-timing-setup">
+    {readyToStart && !testStarted && <section className="panel admin-test-ready" aria-labelledby="admin-test-ready-title">
+      <span className="eyebrow">BEFORE YOU BEGIN</span>
+      <h2 id="admin-test-ready-title">Exam instructions</h2>
+      <p>This test has {totalQuestions} questions. Choosing an answer saves it and immediately opens the next question. Use <b>Skip question</b> if you want to leave one unanswered.</p>
+      <p>{timerMode === 'none'
+        ? 'There is no timer for this test.'
+        : timerMode === 'total-test'
+          ? `You have ${totalTimeLimit} seconds for the whole test. The test submits automatically when time runs out.`
+          : 'Each question has its own timer. A question closes and the next one opens when its time runs out.'}</p>
+      <div>
+        <button className="secondary" onClick={() => setReadyToStart(false)}>Back to settings</button>
+        <button className="primary" onClick={startTest} disabled={loading || !timeLimitsValid}>Begin exam</button>
+      </div>
+    </section>}
+    {!testStarted && !readyToStart && <div className="panel admin-test-timing-setup">
       <label>
         Timer mode
         <select value={timerMode} onChange={event => setTimerMode(event.target.value)}>
@@ -2379,7 +2416,7 @@ function AdminTestPage({ navigate }) {
     {!loading && !error && tests.length === 0 && (
       <p className="admin-empty">No question-bank JSON files were found in the befor10th folder.</p>
     )}
-    {!testStarted && timerMode === 'per-question' && tests.map(test => <section className="panel admin-test-bank" key={test.id}>
+    {!testStarted && !readyToStart && timerMode === 'per-question' && tests.map(test => <section className="panel admin-test-bank" key={test.id}>
       <header>
         <div><span className="eyebrow">{test.subject}</span><h2>{test.title}</h2></div>
         <span className="admin-test-bank-count">{test.questions.length} questions</span>
@@ -2413,6 +2450,7 @@ function AdminTestPage({ navigate }) {
           {timerMode !== 'none' && ` · ${displayedRemainingSeconds}s`}
         </span>
       </header>
+      {answerNotice && <p className="admin-test-answer-notice" role="status" aria-live="polite">{answerNotice}</p>}
       {renderQuestion(activeQuestion.test, activeQuestion.question, activeQuestion.index)}
     </section>}
     {submitted && <section className="panel admin-test-results" aria-live="polite">
