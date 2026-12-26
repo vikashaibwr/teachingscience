@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 
-const GOOGLE_FORM_ID = '1ClXpyLw15VGacqEoZd8_trYzK6jbh2VIkXRwuLdtj6Q'
-const GOOGLE_FORM_URL = `https://docs.google.com/forms/d/${GOOGLE_FORM_ID}/viewform?embedded=true`
-const GOOGLE_FORM_EDIT_URL = `https://docs.google.com/forms/d/${GOOGLE_FORM_ID}/edit`
+const GOOGLE_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeis-9Y4kXO_kXgxJQT8NSVuCZj2xCScutSfyO8Y9b-Sn3LeQ/viewform?embedded=true'
+const GOOGLE_FORM_EDIT_URL = 'https://docs.google.com/forms/d/1ClXpyLw15VGacqEoZd8_trYzK6jbh2VIkXRwuLdtj6Q/edit'
 
 async function requestJson(url) {
   const response = await fetch(url, { credentials: 'same-origin' })
