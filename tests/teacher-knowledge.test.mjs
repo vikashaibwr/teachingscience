@@ -33,6 +33,20 @@ test('AI Teacher explains the SI units of mass, weight, g, and G', () => {
   assert.match(result.text, /N·m²\/kg²/)
 })
 
+test('AI Teacher returns the curated question and answer together in Practice mode', () => {
+  const question = 'Match each quantity to its meaning and SI unit: mass, weight, acceleration due to gravity, and the universal gravitational constant G.'
+  const result = getTeacherAnswer({
+    subjectId: 'science1',
+    mode: 'Practice',
+    question,
+  })
+
+  assert.equal(result.question, question)
+  assert.match(result.text, /kilogram \(kg\)/)
+  assert.match(result.text, /N·m²\/kg²/)
+  assert.equal(result.answer, result.text)
+})
+
 test('AI Teacher answers curated Hindi grammar questions', () => {
   const sandhi = getTeacherAnswer({
     subjectId: 'hindi-grammar',
@@ -108,7 +122,7 @@ test('AI Teacher separates a practice question from its answer', () => {
   assert.equal(result.question, 'Solve x + 2 = 5')
   assert.equal(result.answer, 'x = 3')
   assert.equal(result.explanation, 'Subtract 2 from both sides.')
-  assert.match(result.text, /Practice question/)
+  assert.equal(result.text, 'x = 3')
 
   const generic = getTeacherAnswer({
     subjectId: 'math1',

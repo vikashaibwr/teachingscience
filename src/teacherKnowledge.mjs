@@ -130,7 +130,7 @@ function findStoredAnswer(question, subjectId, materials, mode) {
   if (typeof answer !== 'string') return null
   if (mode === 'Practice') {
     return {
-      text: `Practice question\n${match.item.question}`,
+      text: answer,
       question: match.item.question,
       answer,
       explanation: match.item.explanation || '',
@@ -230,6 +230,8 @@ export function getTeacherAnswer({
     source: 'curated explanation',
     reference: 'Built-in curated study guide',
     citation: { type: 'curated', title: 'Built-in curated study guide' },
+    question: mode === 'Practice' ? question : undefined,
+    answer: mode === 'Practice' ? curated.answer : undefined,
   }
 
   const savedAnswer = findStoredAnswer(question, subjectId, materials, mode)

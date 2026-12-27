@@ -3210,25 +3210,19 @@ function TeacherPage() {
       'Science 1 textbook': 'Textbook chapter and page',
       'curated explanation': 'Study guide',
     }[source]
+    const responseQuestion = mode === 'Practice' ? (practiceQuestion || question) : question
+    const responseAnswer = mode === 'Practice' ? (practiceAnswer || answer) : answer
     setMessages(m => [...m,
       { role: 'user', text: question },
       {
         role: 'assistant',
-        text: answer,
+        question: responseQuestion,
+        text: responseAnswer,
         source: referenceLabel,
-        practiceQuestion: mode === 'Practice' ? practiceQuestion : undefined,
-        practiceAnswer: mode === 'Practice' ? practiceAnswer : undefined,
-        practiceExplanation: mode === 'Practice' ? practiceExplanation : undefined,
-        revealed: false,
+        explanation: mode === 'Practice' ? practiceExplanation : undefined,
       },
     ])
     setInput('')
-  }
-
-  const revealPracticeAnswer = index => {
-    setMessages(messages => messages.map((message, messageIndex) =>
-      messageIndex === index ? { ...message, revealed: true } : message,
-    ))
   }
 
   const guideName = subjectFilter === 'all'
@@ -3270,17 +3264,15 @@ function TeacherPage() {
         {messages.map((m, i) => <div key={i} className={`message ${m.role}`}>
           {m.role === 'assistant' && <span className="message-avatar"><Sparkles size={15} /></span>}
           <div className="message-body">
-            {m.practiceQuestion
-              ? <div className="teacher-practice-card">
-                  <span className="teacher-practice-label">PRACTICE QUESTION</span>
-                  <p>{m.practiceQuestion}</p>
-                  {!m.revealed
-                    ? <button type="button" className="secondary" onClick={() => revealPracticeAnswer(i)}>Show answer</button>
-                    : <div className="teacher-practice-answer" role="status">
-                        <strong>Answer</strong>
-                        <p>{m.practiceAnswer}</p>
-                        {m.practiceExplanation && <small>{m.practiceExplanation}</small>}
-                      </div>}
+            {m.question
+              ? <div className="teacher-qa-card">
+                  <span className="teacher-qa-label">QUESTION</span>
+                  <p>{m.question}</p>
+                  <div className="teacher-qa-answer">
+                    <strong>ANSWER</strong>
+                    <p>{m.text}</p>
+                    {m.explanation && <small>{m.explanation}</small>}
+                  </div>
                 </div>
               : <p>{m.text}</p>}
             {m.source && <small className="message-source">Reference: {m.source}</small>}
