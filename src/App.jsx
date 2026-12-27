@@ -3190,7 +3190,7 @@ function TeacherPage() {
     const question = input.trim()
     if (!question || materialsStatus === 'loading') return
     const selectedSubject = subjects.find(item => item.id === subjectFilter)
-    const { text: answer, source } = getTeacherAnswer({
+    const { text: answer, source, reference: exactReference } = getTeacherAnswer({
       question,
       subjectId: subjectFilter === 'all' ? undefined : subjectFilter,
       subjectName: selectedSubject?.name,
@@ -3198,12 +3198,12 @@ function TeacherPage() {
       chapters: [...curriculum.chapters, ...science2Chapters],
       mode,
     })
-    const reference = {
+    const referenceLabel = exactReference || {
       'saved course material': 'Published course material',
       'Science 1 textbook': 'Textbook chapter and page',
       'curated explanation': 'Study guide',
     }[source]
-    setMessages(m => [...m, { role: 'user', text: question }, { role: 'assistant', text: answer, source: reference }])
+    setMessages(m => [...m, { role: 'user', text: question }, { role: 'assistant', text: answer, source: referenceLabel }])
     setInput('')
   }
 

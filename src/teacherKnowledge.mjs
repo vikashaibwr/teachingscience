@@ -121,7 +121,7 @@ function findStoredAnswer(question, subjectId, materials, mode) {
     return `Quick revision: ${answer}\nSaved course material: ${match.material.title}`
   }
   const steps = Array.isArray(match.item.steps) ? match.item.steps : []
-  return [
+  const text = [
     `Answer: ${answer}`,
     mode === 'Detailed' && steps.length
       ? `Steps:\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`
@@ -129,6 +129,16 @@ function findStoredAnswer(question, subjectId, materials, mode) {
     match.item.explanation ? `Why: ${match.item.explanation}` : '',
     `Saved course material: ${match.material.title}`,
   ].filter(Boolean).join('\n')
+  return {
+    text,
+    reference: match.material.title,
+    citation: {
+      type: 'course-material',
+      title: match.material.title,
+      subjectId: match.material.subjectId,
+      question: match.item.question,
+    },
+  }
 }
 
 function findTextbookAnswer(question, chapters, mode) {
@@ -152,13 +162,32 @@ function findTextbookAnswer(question, chapters, mode) {
 
   const source = relevant[0]
   const explanation = relevant.map(match => match.sentence).join('\n')
+  const reference = `${source.chapter.title} — Chapter ${source.chapter.number}, page ${source.page.bookPage}`
+  const citation = {
+    type: 'textbook',
+    title: source.chapter.title,
+    chapterNumber: source.chapter.number,
+    bookPage: source.page.bookPage,
+  }
   if (mode === 'Quick revision') {
-    return `Quick revision — ${source.chapter.title}\n${source.sentence.slice(0, 360)}\nSource: Chapter ${source.chapter.number}, page ${source.page.bookPage}.`
+    return {
+      text: `Quick revision — ${source.chapter.title}\n${source.sentence.slice(0, 360)}\nSource: Chapter ${source.chapter.number}, page ${source.page.bookPage}.`,
+      reference,
+      citation,
+    }
   }
   if (mode === 'Detailed') {
-    return `Explanation from ${source.chapter.title}\n${explanation}\nKey learning objectives: ${source.chapter.objectives.join('; ')}.\nSource: Chapter ${source.chapter.number}, page ${source.page.bookPage}.`
+    return {
+      text: `Explanation from ${source.chapter.title}\n${explanation}\nKey learning objectives: ${source.chapter.objectives.join('; ')}.\nSource: Chapter ${source.chapter.number}, page ${source.page.bookPage}.`,
+      reference,
+      citation,
+    }
   }
-  return `In simple terms: ${source.sentence.slice(0, 500)}\nSource: Chapter ${source.chapter.number}, page ${source.page.bookPage}.`
+  return {
+    text: `In simple terms: ${source.sentence.slice(0, 500)}\nSource: Chapter ${source.chapter.number}, page ${source.page.bookPage}.`,
+    reference,
+    citation,
+  }
 }
 
 export function getTeacherAnswer({
@@ -170,17 +199,32 @@ export function getTeacherAnswer({
   mode = 'Beginner',
 }) {
   const curated = matchesCuratedAnswer(question, subjectId)
-  if (curated) return { text: curated.answer, source: 'curated explanation' }
+  if (curated) return {
+    text: curated.answer,
+    source: 'curated explanation',
+    reference: 'Built-in curated study guide',
+    citation: { type: 'curated', title: 'Built-in curated study guide' },
+  }
 
   const savedAnswer = findStoredAnswer(question, subjectId, materials, mode)
-  if (savedAnswer) return { text: savedAnswer, source: 'saved course material' }
+  if (savedAnswer) return {
+    text: savedAnswer.text,
+    source: 'saved course material',
+    reference: savedAnswer.reference,
+    citation: savedAnswer.citation,
+  }
 
   const textbookAnswer = findTextbookAnswer(
     question,
     !subjectId || subjectId === 'all' || subjectId === 'science1' ? chapters : [],
     mode,
   )
-  if (textbookAnswer) return { text: textbookAnswer, source: 'Science 1 textbook' }
+  if (textbookAnswer) return {
+    text: textbookAnswer.text,
+    source: 'Science 1 textbook',
+    reference: textbookAnswer.reference,
+    citation: textbookAnswer.citation,
+  }
 
   return {
     text: subjectId && subjectId !== 'all'

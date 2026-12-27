@@ -141,3 +141,45 @@ test('AI Teacher retrieves saved subject MCQs and avoids unrelated material', ()
   assert.equal(unrelated.source, 'no local match')
   assert.match(unrelated.text, /Hindi question/)
 })
+
+test('AI Teacher returns an exact reference for saved course material', () => {
+  const result = getTeacherAnswer({
+    subjectId: 'math1',
+    question: 'Solve x + 2 = 5',
+    materials: [{
+      subjectId: 'math1',
+      title: 'Algebra practice',
+      payload: {
+        questions: [{
+          question: 'Solve x + 2 = 5',
+          answer: 'x = 3',
+        }],
+      },
+    }],
+  })
+
+  assert.equal(result.reference, 'Algebra practice')
+  assert.equal(result.citation.type, 'course-material')
+  assert.equal(result.citation.title, 'Algebra practice')
+})
+
+test('AI Teacher returns a chapter and page reference for textbook answers', () => {
+  const result = getTeacherAnswer({
+    subjectId: 'science1',
+    question: 'How does the gravitational force depend on distance?',
+    chapters: [{
+      number: 5,
+      title: 'Gravitation',
+      objectives: ['Understand inverse-square force'],
+      pages: [{
+        bookPage: 92,
+        text: 'The gravitational force decreases with the square of the distance between objects.',
+      }],
+    }],
+  })
+
+  assert.equal(result.reference, 'Gravitation — Chapter 5, page 92')
+  assert.equal(result.citation.type, 'textbook')
+  assert.equal(result.citation.chapterNumber, 5)
+  assert.equal(result.citation.bookPage, 92)
+})
