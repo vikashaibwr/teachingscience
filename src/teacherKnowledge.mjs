@@ -111,12 +111,38 @@ function findStoredAnswer(question, subjectId, materials, mode) {
     }
   }
   matches.sort((a, b) => b.score - a.score)
-  const match = matches[0]
+  let match = matches[0]
+  if (!match && mode === 'Practice') {
+    for (const material of materials) {
+      if (subjectId && subjectId !== 'all' &&
+        material.subjectId !== subjectId && !material.subjectIds?.includes(subjectId)) continue
+      const item = material.payload?.questions?.find(candidate => candidate?.question)
+      if (item) {
+        match = { score: 1, material, item }
+        break
+      }
+    }
+  }
   if (!match) return null
 
   const options = Array.isArray(match.item.options) ? match.item.options : []
   const answer = options[match.item.correctIndex] || match.item.answer
   if (typeof answer !== 'string') return null
+  if (mode === 'Practice') {
+    return {
+      text: `Practice question\n${match.item.question}`,
+      question: match.item.question,
+      answer,
+      explanation: match.item.explanation || '',
+      reference: match.material.title,
+      citation: {
+        type: 'course-material',
+        title: match.material.title,
+        subjectId: match.material.subjectId,
+        question: match.item.question,
+      },
+    }
+  }
   if (mode === 'Quick revision') {
     return `Quick revision: ${answer}\nSaved course material: ${match.material.title}`
   }
@@ -208,10 +234,13 @@ export function getTeacherAnswer({
 
   const savedAnswer = findStoredAnswer(question, subjectId, materials, mode)
   if (savedAnswer) return {
-    text: savedAnswer.text,
+    text: typeof savedAnswer === 'string' ? savedAnswer : savedAnswer.text,
     source: 'saved course material',
-    reference: savedAnswer.reference,
-    citation: savedAnswer.citation,
+    reference: typeof savedAnswer === 'string' ? undefined : savedAnswer.reference,
+    citation: typeof savedAnswer === 'string' ? undefined : savedAnswer.citation,
+    question: typeof savedAnswer === 'string' ? undefined : savedAnswer.question,
+    answer: typeof savedAnswer === 'string' ? undefined : savedAnswer.answer,
+    explanation: typeof savedAnswer === 'string' ? undefined : savedAnswer.explanation,
   }
 
   const textbookAnswer = findTextbookAnswer(

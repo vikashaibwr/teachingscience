@@ -87,6 +87,43 @@ test('AI Teacher automatically finds answers in any subject question bank', () =
   assert.equal(filtered.source, 'no local match')
 })
 
+test('AI Teacher separates a practice question from its answer', () => {
+  const result = getTeacherAnswer({
+    subjectId: 'math1',
+    mode: 'Practice',
+    question: 'Solve x + 2 = 5',
+    materials: [{
+      subjectId: 'math1',
+      title: 'Algebra practice',
+      payload: {
+        questions: [{
+          question: 'Solve x + 2 = 5',
+          answer: 'x = 3',
+          explanation: 'Subtract 2 from both sides.',
+        }],
+      },
+    }],
+  })
+
+  assert.equal(result.question, 'Solve x + 2 = 5')
+  assert.equal(result.answer, 'x = 3')
+  assert.equal(result.explanation, 'Subtract 2 from both sides.')
+  assert.match(result.text, /Practice question/)
+
+  const generic = getTeacherAnswer({
+    subjectId: 'math1',
+    mode: 'Practice',
+    question: 'Give me a practice question',
+    materials: [{
+      subjectId: 'math1',
+      title: 'Algebra practice',
+      payload: { questions: [{ question: 'Solve y + 1 = 4', answer: 'y = 3' }] },
+    }],
+  })
+  assert.equal(generic.question, 'Solve y + 1 = 4')
+  assert.equal(generic.answer, 'y = 3')
+})
+
 test('AI Teacher includes worked question-bank steps in Detailed mode', () => {
   const result = getTeacherAnswer({
     subjectId: 'science1',

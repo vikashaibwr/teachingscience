@@ -3190,7 +3190,14 @@ function TeacherPage() {
     const question = input.trim()
     if (!question || materialsStatus === 'loading') return
     const selectedSubject = subjects.find(item => item.id === subjectFilter)
-    const { text: answer, source, reference: exactReference } = getTeacherAnswer({
+    const {
+      text: answer,
+      source,
+      reference: exactReference,
+      question: practiceQuestion,
+      answer: practiceAnswer,
+      explanation: practiceExplanation,
+    } = getTeacherAnswer({
       question,
       subjectId: subjectFilter === 'all' ? undefined : subjectFilter,
       subjectName: selectedSubject?.name,
@@ -3203,8 +3210,25 @@ function TeacherPage() {
       'Science 1 textbook': 'Textbook chapter and page',
       'curated explanation': 'Study guide',
     }[source]
-    setMessages(m => [...m, { role: 'user', text: question }, { role: 'assistant', text: answer, source: referenceLabel }])
+    setMessages(m => [...m,
+      { role: 'user', text: question },
+      {
+        role: 'assistant',
+        text: answer,
+        source: referenceLabel,
+        practiceQuestion: mode === 'Practice' ? practiceQuestion : undefined,
+        practiceAnswer: mode === 'Practice' ? practiceAnswer : undefined,
+        practiceExplanation: mode === 'Practice' ? practiceExplanation : undefined,
+        revealed: false,
+      },
+    ])
     setInput('')
+  }
+
+  const revealPracticeAnswer = index => {
+    setMessages(messages => messages.map((message, messageIndex) =>
+      messageIndex === index ? { ...message, revealed: true } : message,
+    ))
   }
 
   const guideName = subjectFilter === 'all'
@@ -3230,11 +3254,14 @@ function TeacherPage() {
         </select>
       </label>
       <div className="chat-modes">
-        {['Beginner', 'Detailed', 'Quick revision'].map(m => <button key={m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>{m}</button>)}
+        {['Beginner', 'Detailed', 'Quick revision', 'Practice'].map(m => <button key={m} className={mode === m ? 'active' : ''} onClick={() => setMode(m)}>{m}</button>)}
       </div>
       <div className="teacher-prompts" aria-label="Suggested questions">
-        {['Explain a key idea', 'Help me solve a problem', 'Give me a quick revision'].map(prompt => (
-          <button key={prompt} type="button" onClick={() => setInput(prompt)}>{prompt}</button>
+        {['Explain a key idea', 'Help me solve a problem', 'Give me a practice question'].map(prompt => (
+          <button key={prompt} type="button" onClick={() => {
+            if (prompt === 'Give me a practice question') setMode('Practice')
+            setInput(prompt)
+          }}>{prompt}</button>
         ))}
       </div>
       {materialsStatus === 'loading' && <p className="teacher-material-status" role="status">Loading published questions from every subject…</p>}
@@ -3243,7 +3270,19 @@ function TeacherPage() {
         {messages.map((m, i) => <div key={i} className={`message ${m.role}`}>
           {m.role === 'assistant' && <span className="message-avatar"><Sparkles size={15} /></span>}
           <div className="message-body">
-            <p>{m.text}</p>
+            {m.practiceQuestion
+              ? <div className="teacher-practice-card">
+                  <span className="teacher-practice-label">PRACTICE QUESTION</span>
+                  <p>{m.practiceQuestion}</p>
+                  {!m.revealed
+                    ? <button type="button" className="secondary" onClick={() => revealPracticeAnswer(i)}>Show answer</button>
+                    : <div className="teacher-practice-answer" role="status">
+                        <strong>Answer</strong>
+                        <p>{m.practiceAnswer}</p>
+                        {m.practiceExplanation && <small>{m.practiceExplanation}</small>}
+                      </div>}
+                </div>
+              : <p>{m.text}</p>}
             {m.source && <small className="message-source">Reference: {m.source}</small>}
           </div>
         </div>)}
