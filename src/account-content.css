@@ -14,6 +14,27 @@
 .account-card h2{margin:8px 0 4px;font-size:20px}
 .account-card p{margin:0;color:#7a8598;font-size:12px}
 .account-actions{display:flex;gap:8px}
+.progress-sharing-settings{display:grid;gap:10px;padding:18px;margin-top:16px}
+.progress-sharing-settings h2,.shared-progress-heading h2{margin:0;font-size:16px}
+.progress-sharing-settings>label{display:flex;align-items:flex-start;gap:9px;color:#46536a;font-size:12px;font-weight:700}
+.progress-sharing-settings input{margin:1px 0 0;accent-color:#6254d8}
+.progress-sharing-settings>p{margin:0;color:#7a8598;font-size:11px;line-height:1.6}
+.shared-progress-panel{padding:18px;margin:0 0 16px}
+.offline-learning-panel{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:18px;margin:0 0 16px}
+.offline-learning-panel h2{margin:5px 0;font-size:16px}
+.offline-learning-panel p{margin:5px 0 0;color:#7a8598;font-size:11px;line-height:1.6}
+.offline-learning-panel>small{grid-column:1/-1;color:#7a8598;font-size:10px}
+.offline-learning-panel>.admin-error{grid-column:1/-1}
+.shared-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.shared-progress-heading h2{margin-top:5px}
+.subject-bank-source{display:block;margin-bottom:8px;color:#6254c5;font-size:9px;font-weight:700}
+.question-bank-pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin:16px 0}
+.question-bank-pagination span{color:#7a8598;font-size:11px}
+.shared-student-progress{display:grid;gap:7px;padding:12px 0;border-top:1px solid var(--line)}
+.shared-student-progress>div{display:grid;gap:4px}
+.shared-student-progress strong{font-size:12px}
+.shared-student-progress small,.shared-student-progress li{color:#7a8598;font-size:10px;line-height:1.6}
+.shared-student-progress ul{margin:0;padding-left:17px}
 .registration-info{max-width:620px}
 .registration-info .primary{margin-top:8px}
 .content-course-panel{max-width:1000px;margin:18px auto 54px;padding:0 40px}
@@ -67,9 +88,12 @@
 [data-theme="dark"] .published-mcq-question h4,[data-theme="dark"] .account-card h2{color:#dce3ef}
 [data-theme="dark"] .published-mcq-options button{background:#202735;border-color:#3a4559;color:#c6cfdd}
 [data-theme="dark"] .account-card p{color:#b4bfd0}
+[data-theme="dark"] .progress-sharing-settings>label,[data-theme="dark"] .shared-student-progress small,[data-theme="dark"] .shared-student-progress li{color:#b4bfd0}
+[data-theme="dark"] .offline-learning-panel p,[data-theme="dark"] .offline-learning-panel>small{color:#b4bfd0}
+[data-theme="dark"] .shared-student-progress{border-color:#30394a}
 [data-theme="dark"] .public-shell{background:#151b27}
 [data-theme="dark"] .public-brand{color:#dce3ef}
 [data-theme="dark"] .auth-access{background:#202735;border-color:#30394a}
 @media(max-width:600px){.public-shell{padding:20px 12px 40px}.auth-access{padding:16px}.public-brand{margin-bottom:20px}}
 @media(max-width:800px){.content-course-panel{padding:0 22px}.admin-users-panel .content-upload-form{grid-template-columns:1fr 1fr}.admin-users-panel .content-upload-form .primary{justify-self:start}}
-@media(max-width:600px){.account-card,.admin-user-row,.reset-link-box{align-items:stretch;flex-direction:column}.account-actions,.admin-user-row .admin-user-actions{flex-wrap:wrap}.content-course-panel{padding:0 16px}.content-filter-row{grid-template-columns:1fr}.content-item-heading{align-items:flex-start;flex-direction:column}.course-pdf-frame{height:460px}.admin-users-panel .content-upload-form{grid-template-columns:1fr}.reset-link-box button{align-self:flex-start}}
+@media(max-width:600px){.account-card,.admin-user-row,.reset-link-box{align-items:stretch;flex-direction:column}.account-actions,.admin-user-row .admin-user-actions{flex-wrap:wrap}.offline-learning-panel{grid-template-columns:1fr}.offline-learning-panel>.secondary{justify-self:start}.content-course-panel{padding:0 16px}.content-filter-row{grid-template-columns:1fr}.content-item-heading{align-items:flex-start;flex-direction:column}.course-pdf-frame{height:460px}.admin-users-panel .content-upload-form{grid-template-columns:1fr}.reset-link-box button{align-self:flex-start}}

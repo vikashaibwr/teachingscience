@@ -98,7 +98,7 @@ module.exports = async function handler(req, res) {
       const notification = createStudentNotification({
         type: 'course-content',
         title: `New course content: ${title}`,
-        body: `New MCQ practice is available for ${item.subjectId}.`,
+        body: `New MCQ practice is available for ${item.subjectId}. Refresh offline resources from your Dashboard to download it.`,
         section: item.section,
         subjectId: item.subjectId,
         contentId: item._id,

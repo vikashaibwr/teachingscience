@@ -62,7 +62,7 @@ module.exports = async function handler(req, res) {
     const notification = createStudentNotification({
       type: 'lesson',
       title: `New lesson content: ${chapter.title}`,
-      body: `${documents.length} lesson page${documents.length === 1 ? '' : 's'} are now available.`,
+      body: `${documents.length} lesson page${documents.length === 1 ? '' : 's'} are now available. Refresh offline resources from your Dashboard to download them.`,
       section: 'library',
       subjectId: 'science1',
       chapterId: draft.chapterId,

@@ -15,6 +15,7 @@ const resetTokens = new Map()
 const userRecords = new Map([
   ['push_subscriptions', new Map()],
   ['notification_reads', new Map()],
+  ['learning_progress', new Map()],
 ])
 let databaseUnavailable = false
 
@@ -92,12 +93,19 @@ databaseModule.getDatabase = async () => {
               const records = userRecords.get(name)
               let deletedCount = 0
               for (const [id, record] of records) {
-                if (record.userId === filter.userId) {
+                if (record.userId === filter.userId || record._id === filter._id) {
                   records.delete(id)
                   deletedCount += 1
                 }
               }
               return { deletedCount }
+            },
+            async deleteOne(filter) {
+              const records = userRecords.get(name)
+              const record = records.get(filter._id)
+              if (!record) return { deletedCount: 0 }
+              records.delete(filter._id)
+              return { deletedCount: 1 }
             },
           }
         }
@@ -300,6 +308,7 @@ test('admin deletion removes account tokens and user-specific records without de
   resetTokens.set('token-for-user', { _id: 'token-for-user', userId })
   userRecords.get('push_subscriptions').set('push-for-user', { userId })
   userRecords.get('notification_reads').set('read-for-user', { userId })
+  userRecords.get('learning_progress').set(userId, { _id: userId, sharing: true })
 
   const deleted = await call(createUserHandler, {
     method: 'DELETE',
@@ -311,6 +320,7 @@ test('admin deletion removes account tokens and user-specific records without de
   assert.equal(resetTokens.has('token-for-user'), false)
   assert.equal(userRecords.get('push_subscriptions').has('push-for-user'), false)
   assert.equal(userRecords.get('notification_reads').has('read-for-user'), false)
+  assert.equal(userRecords.get('learning_progress').has(userId), false)
 
   const protectedDelete = await call(createUserHandler, {
     method: 'DELETE',

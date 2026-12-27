@@ -14,6 +14,7 @@ const originalEnvironment = {
 }
 const originalGetDatabase = databaseModule.getDatabase
 const savedItems = []
+const savedLessonPages = []
 const savedNotifications = []
 const savedUploadSessions = []
 const accounts = new Map()
@@ -32,6 +33,13 @@ const itemCollection = {
       async toArray() {
         return savedItems.filter(item => Object.entries(filter).every(([key, value]) => item[key] === value))
       },
+    }
+  },
+}
+const lessonPageCollection = {
+  find() {
+    return {
+      async toArray() { return savedLessonPages },
     }
   },
 }
@@ -73,6 +81,7 @@ databaseModule.getDatabase = async () => ({
     collection(name) {
       if (name === 'users') return usersCollection
       if (name === 'content_items') return itemCollection
+      if (name === 'learn_pages') return lessonPageCollection
       if (name === 'content_upload_sessions') return uploadSessionCollection
       if (name === 'notifications') return notificationCollection
       if (name === 'push_subscriptions') return pushSubscriptionCollection
@@ -83,10 +92,12 @@ databaseModule.getDatabase = async () => ({
 const handler = require('../api/course-content.js')
 const uploadHandler = require('../api/_lib/course-content/upload.cjs')
 const { validateDocx } = uploadHandler
+let adminCookie
 
 before(() => {
   process.env.ADMIN_USERNAME = 'course-admin'
   process.env.ADMIN_SESSION_SECRET = 'course-test-secret-that-is-long-enough'
+  adminCookie = auth.createSessionCookie('course-admin').split(';')[0]
   delete process.env.VAPID_PUBLIC_KEY
   delete process.env.VAPID_PRIVATE_KEY
   delete process.env.VAPID_SUBJECT
@@ -225,6 +236,7 @@ test('teachers can publish validated MCQs and students cannot author content', a
   assert.equal(created.body.item.payload.questions[0].correctIndex, 0)
   assert.equal(savedNotifications.length, 1)
   assert.equal(savedNotifications[0].section, 'question-bank')
+  assert.match(savedNotifications[0].body, /Refresh offline resources/)
   assert.equal(created.body.notificationDelivery.inApp, true)
   assert.equal(created.body.notificationDelivery.push.configured, false)
   const teacherContext = await callApi({
@@ -350,4 +362,73 @@ test('Faster English document lookup only returns the managed Faster English DOC
   })
   assert.equal(result.status, 200)
   assert.deepEqual(result.body.items.map(item => item.id), ['managed-faster-docx'])
+})
+
+test('offline manifest includes published course resources across subjects without author controls', async () => {
+  savedItems.length = 0
+  savedLessonPages.length = 0
+  savedLessonPages.push({
+    chapterId: 'gravitation',
+    pageIndex: 0,
+    bookPage: 1,
+    pdfPage: 11,
+    title: 'Page 1',
+    text: 'Published lesson text',
+    pdfFileId: 'private-storage-id',
+  })
+  savedItems.push(
+    {
+      _id: 'offline-mcq',
+      title: 'Hindi practice',
+      type: 'mcq',
+      section: 'question-bank',
+      subjectId: 'hindi',
+      payload: { questions: [{ question: 'Sample?', options: ['A', 'B'], correctIndex: 0 }] },
+      status: 'published',
+      updatedAt: new Date('2026-12-27T12:00:00Z'),
+    },
+    {
+      _id: 'offline-pdf',
+      title: 'Geography resource',
+      type: 'pdf',
+      section: 'resources',
+      subjectId: 'geography',
+      fileId: 'grid-file-id',
+      fileName: 'geography.pdf',
+      fileSize: 1024,
+      status: 'published',
+      updatedAt: new Date('2026-12-27T12:00:00Z'),
+    },
+    {
+      _id: 'unpublished',
+      title: 'Draft resource',
+      type: 'mcq',
+      section: 'question-bank',
+      subjectId: 'history',
+      status: 'draft',
+    },
+  )
+
+  const result = await callApi({
+    method: 'GET',
+    url: '/api/course-content?action=offline',
+    cookie: adminCookie,
+  })
+
+  assert.equal(result.status, 200)
+  assert.ok(result.body.subjects.some(subject => subject.id === 'history'))
+  assert.ok(result.body.sections.includes('question-bank'))
+  assert.deepEqual(result.body.items.map(item => item.id), ['offline-mcq', 'offline-pdf'])
+  assert.equal(result.body.items[1].fileSize, 1024)
+  assert.match(result.body.items[1].fileUrl, /id=offline-pdf/)
+  assert.equal('authorName' in result.body.items[1], false)
+  assert.equal('canEdit' in result.body.items[1], false)
+  assert.deepEqual(result.body.lessonPages, [{
+    chapterId: 'gravitation',
+    pageIndex: 0,
+    bookPage: 1,
+    pdfPage: 11,
+    title: 'Page 1',
+    text: 'Published lesson text',
+  }])
 })

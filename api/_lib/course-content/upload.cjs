@@ -218,7 +218,7 @@ async function completeUpload(req, res, client, database, contentBucket, author)
   const notification = createStudentNotification({
     type: 'course-content',
     title: `${isReplacement ? 'Updated' : 'New'} course content: ${item.title}`,
-    body: `${isReplacement ? 'An updated' : 'A new'} ${fileLabel} resource is available for ${item.subjectId}.`,
+    body: `${isReplacement ? 'An updated' : 'A new'} ${fileLabel} resource is available for ${item.subjectId}. Refresh offline resources from your Dashboard to download it.`,
     section: item.section,
     subjectId: item.subjectId,
     contentId: item._id,

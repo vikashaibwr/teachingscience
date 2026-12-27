@@ -323,6 +323,38 @@ function readProgress() {
   try { return JSON.parse(localStorage.getItem('science-progress')) || {} } catch { return {} }
 }
 
+function readAccountProgress(accountId) {
+  const accountKey = `science-progress:${accountId}`
+  try {
+    const saved = localStorage.getItem(accountKey)
+    if (saved !== null) return JSON.parse(saved) || {}
+    const owner = localStorage.getItem('science-local-progress-owner')
+    if (owner && owner !== accountId) return {}
+    const legacy = readProgress()
+    localStorage.setItem(accountKey, JSON.stringify(legacy))
+    localStorage.setItem('science-local-progress-owner', accountId)
+    return legacy
+  } catch {
+    return {}
+  }
+}
+
+function readAccountQuizHistory(accountId) {
+  const accountKey = `${QUIZ_HISTORY_KEY}:${accountId}`
+  try {
+    const saved = localStorage.getItem(accountKey)
+    if (saved !== null) return readQuizHistory({ getItem: () => saved })
+    const owner = localStorage.getItem('science-local-progress-owner')
+    if (owner && owner !== accountId) return {}
+    const legacy = readQuizHistory()
+    localStorage.setItem(accountKey, JSON.stringify(legacy))
+    localStorage.setItem('science-local-progress-owner', accountId)
+    return legacy
+  } catch {
+    return {}
+  }
+}
+
 async function readApiJson(response) {
   const contentType = response.headers.get('content-type') || ''
   const text = await response.text()
@@ -344,6 +376,17 @@ async function readApiJson(response) {
     }
     throw new Error(`The API returned invalid JSON (${response.status}).`)
   }
+}
+
+async function clearPrivateOfflineLessons() {
+  const cacheName = 'science-x-offline-content-v1'
+  if (!('caches' in window) || !await caches.has(cacheName)) return
+  const cache = await caches.open(cacheName)
+  const requests = await cache.keys()
+  await Promise.all(requests.filter(request => {
+    const url = new URL(request.url)
+    return url.pathname === '/api/content' && url.searchParams.has('chapterId')
+  }).map(request => cache.delete(request)))
 }
 
 function getNotificationDeliveryMessage(delivery) {
@@ -598,6 +641,10 @@ function App() {
   const [recentChapters, setRecentChapters] = useState(readRecentChapters)
   const [progress, setProgress] = useState(readProgress)
   const [quizHistory, setQuizHistory] = useState(() => readQuizHistory())
+  const [progressSharing, setProgressSharing] = useState(false)
+  const [progressSharingAccountId, setProgressSharingAccountId] = useState('')
+  const [progressSharingStatus, setProgressSharingStatus] = useState('loading')
+  const [progressSyncStatus, setProgressSyncStatus] = useState('')
   const [language, setLanguage] = useState(readPreferredLanguage)
   const [textSize, setTextSize] = useState(readPreferredTextSize)
   const [sidebar, setSidebar] = useState(false)
@@ -644,9 +691,66 @@ function App() {
 
   useEffect(() => {
     if (authStatus === 'authenticated' && !guestMode) {
-      localStorage.setItem('science-progress', JSON.stringify(progress))
+      const progressKey = account?.role === 'student' && account.id
+        ? `science-progress:${account.id}`
+        : 'science-progress'
+      localStorage.setItem(progressKey, JSON.stringify(progress))
     }
-  }, [progress, authStatus, guestMode])
+  }, [account?.id, account?.role, progress, authStatus, guestMode])
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || account?.role !== 'student') {
+      setProgressSharing(false)
+      setProgressSharingAccountId('')
+      setProgressSharingStatus('ready')
+      return
+    }
+
+    let active = true
+    setProgressSharing(false)
+    setProgressSharingAccountId('')
+    setProgressSharingStatus('loading')
+    fetch('/api/course-content?action=progress', { credentials: 'same-origin' })
+      .then(async response => {
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || 'Could not load progress-sharing settings.')
+        return result
+      })
+      .then(result => {
+        if (!active) return
+        setProgressSharing(Boolean(result.sharing))
+        setProgressSharingAccountId(account.id)
+        setProgressSharingStatus('ready')
+      })
+      .catch(error => {
+        if (!active) return
+        setProgressSharingStatus(error.message)
+      })
+    return () => { active = false }
+  }, [account?.id, account?.role, authStatus])
+  useEffect(() => {
+    if (offline || !progressSharing || progressSharingAccountId !== account?.id || account?.role !== 'student') return
+    let active = true
+    const timer = window.setTimeout(async () => {
+      setProgressSyncStatus('syncing')
+      try {
+        const response = await fetch('/api/course-content?action=progress', {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sharing: true, progress, quizHistory }),
+        })
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || 'Could not sync learning progress.')
+        if (active) setProgressSyncStatus('synced')
+      } catch (error) {
+        if (active) setProgressSyncStatus(error.message)
+      }
+    }, 600)
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [account?.id, account?.role, offline, progress, progressSharing, progressSharingAccountId, quizHistory])
   useEffect(() => {
     try { localStorage.setItem('science-language', language) } catch { /* Optional preference storage. */ }
   }, [language])
@@ -684,6 +788,13 @@ function App() {
         setAccount(signedInAccount)
         setAdminSession(signedInAdmin)
         if (signedInAccount || signedInAdmin) {
+          if (signedInAccount?.role === 'student') {
+            setProgress(readAccountProgress(signedInAccount.id))
+            setQuizHistory(readAccountQuizHistory(signedInAccount.id))
+          } else {
+            setProgress({})
+            setQuizHistory({})
+          }
           setAuthStatus('authenticated')
           return
         }
@@ -719,7 +830,10 @@ function App() {
     const nextHistory = recordQuizAttempt(quizHistory, { chapterId: id, score, total })
     setQuizHistory(nextHistory)
     try {
-      localStorage.setItem(QUIZ_HISTORY_KEY, JSON.stringify(nextHistory))
+      const historyKey = account?.role === 'student'
+        ? `${QUIZ_HISTORY_KEY}:${account.id}`
+        : QUIZ_HISTORY_KEY
+      localStorage.setItem(historyKey, JSON.stringify(nextHistory))
       return true
     } catch (error) {
       console.error('Science X could not save quiz history', error)
@@ -770,6 +884,7 @@ function App() {
     setSigningOut(true)
     setSignOutError('')
     try {
+      await clearPrivateOfflineLessons()
       const endpoint = adminSession || account?.role === 'admin'
         ? '/api/admin/logout'
         : '/api/auth/logout'
@@ -861,10 +976,21 @@ function App() {
   const updateAccount = nextAccount => {
     setAccount(nextAccount)
     if (nextAccount) {
+      setProgressSharing(false)
+      setProgressSharingAccountId('')
+      setProgressSyncStatus('')
       setGuestMode(false)
       setAuthStatus('authenticated')
-      setProgress(readProgress())
+      if (nextAccount.role === 'student') {
+        setProgress(readAccountProgress(nextAccount.id))
+        setQuizHistory(readAccountQuizHistory(nextAccount.id))
+      } else {
+        setProgress({})
+        setQuizHistory({})
+      }
     } else {
+      setProgressSharing(false)
+      setProgressSharingAccountId('')
       setAuthStatus('unauthenticated')
     }
   }
@@ -1024,7 +1150,7 @@ function App() {
         </Suspense>}
         {page === 'subject-picker' && <SubjectPicker subjects={subjects} sectionTitle={sectionTitle} openSubject={openSubject} destination={sectionToOpen} guestMode={guestMode} />}
         {page !== 'home' && page !== 'library' && page !== 'formulas' && page !== 'subject' && page !== 'subject-picker' && page !== 'teacher' && page !== 'community' && page !== 'tests' && page !== 'homework' && <CourseContext subject={subject} navigate={navigate} />}
-        {page === 'dashboard' && (subjectHasContent ? <DashboardPage chapters={chapters} openChapter={openChapter} openQuizChapter={openQuizChapter} progress={progress} completed={completed} quizHistory={quizHistory} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+        {page === 'dashboard' && (subjectHasContent ? <DashboardPage chapters={chapters} openChapter={openChapter} openQuizChapter={openQuizChapter} progress={progress} completed={completed} quizHistory={quizHistory} canViewSharedProgress={['teacher', 'admin'].includes(account?.role) || adminSession} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'chapter' && subjectHasContent && (subject.id === 'science2'
           ? <Suspense fallback={<div className="content" role="status">Loading chapter…</div>}>
               <Science2ChapterPage
@@ -1085,9 +1211,29 @@ function App() {
           ? <Suspense fallback={<div className="content" role="status">Loading questions…</div>}>
               <Science2QuestionBankPage chapter={chapter} language={lessonLanguage} setLanguage={setLanguage} />
             </Suspense>
-          : subjectHasContent ? <QuestionBankPage chapter={chapter} openChapter={openChapter} language={lessonLanguage} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
+          : subjectHasContent
+            ? <QuestionBankPage chapter={chapter} openChapter={openChapter} language={lessonLanguage} />
+            : localQuestionBankMaterials.some(material => material.subjectIds?.includes(subject.id))
+              ? <SubjectQuestionBankPage subject={subject} />
+              : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'revision' && (subjectHasContent ? <RevisionPage chapters={chapters} openChapter={openChapter} language={lessonLanguage} setLanguage={setLanguage} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
-        {page === 'account' && !guestMode && <AccountPage account={account} adminSession={adminSession} setAccount={updateAccount} setAdminSession={setAdminSession} navigate={navigate} />}
+        {page === 'account' && !guestMode && <AccountPage
+          account={account}
+          adminSession={adminSession}
+          setAccount={updateAccount}
+          setAdminSession={setAdminSession}
+          navigate={navigate}
+          progress={progress}
+          quizHistory={quizHistory}
+          progressSharing={progressSharing}
+          progressSharingStatus={progressSharingStatus}
+          progressSyncStatus={progressSyncStatus}
+          onProgressSharingChange={enabled => {
+            setProgressSharing(enabled)
+            setProgressSharingAccountId(enabled ? account?.id || '' : '')
+            setProgressSyncStatus('')
+          }}
+        />}
         {page === 'reset-password' && <PasswordSetupPage navigate={navigate} />}
         {CONTENT_SECTION_IDS.has(page === 'chapter' ? 'library' : page) && (
           <CourseContentPanel
@@ -1224,7 +1370,8 @@ function ChapterCard({ chapter, index, openChapter, language = 'English' }) {
 }
 
 function SubjectCard({ subject, index, openSubject, courseProgress }) {
-  const ready = !!subject.available
+  const ready = !!subject.available ||
+    localQuestionBankMaterials.some(material => material.subjectIds?.includes(subject.id))
   return (
     <button className={`subject-card ${ready ? 'ready' : ''}`} onClick={() => openSubject(subject.id)}>
       <span className="subject-card-icon"><BookOpen size={20} /></span>
@@ -1323,6 +1470,9 @@ function FormulaLibraryPage({ subjects, guestMode }) {
 function SubjectPage({ subject, navigate, openChapter, guestMode, language = 'English' }) {
   const chapters = guestMode ? guestChaptersForSubject(subject.id) : chaptersForSubject(subject.id)
   const hasContent = chapters.length > 0
+  const questionCount = localQuestionBankMaterials
+    .filter(material => material.subjectIds?.includes(subject.id))
+    .reduce((count, material) => count + (material.payload.questions?.length || 0), 0)
   return (
     <div className="content">
       <button className="back-library" onClick={() => navigate('library')}>← All subjects</button>
@@ -1343,7 +1493,10 @@ function SubjectPage({ subject, navigate, openChapter, guestMode, language = 'En
         : <section className="subject-placeholder">
           <span>CONTENT COMING SOON</span>
           <h2>{subject.name} chapters will be added later.</h2>
-          <p>This subject is ready for its chapter list and learning materials.</p>
+          <p>{questionCount
+            ? `${questionCount} locally available multiple-choice practice questions are ready now.`
+            : 'This subject is ready for teacher-published resources while its chapter lessons are prepared.'}</p>
+          {questionCount > 0 && <button className="primary" onClick={() => navigate('question-bank')}>Practice the question bank <ChevronRight size={16} /></button>}
           <button className="secondary" onClick={() => navigate('library')}>Explore all subjects <ChevronRight size={16} /></button>
         </section>}
     </div>
@@ -1386,6 +1539,7 @@ function SubjectComingSoon({ subject, navigate }) {
     <div className="content">
       <PageHeading eyebrow="COURSE CONTENT" title={`${subject.name} content coming soon`} text="This subject has been added to the course structure. Its chapters and lessons can be added when the content is ready." />
       <button className="secondary" onClick={() => navigate('subject')}>Explore chapters <ChevronRight size={16} /></button>
+      <button className="secondary" onClick={() => navigate('resources')}>Browse {subject.name} resources <BookOpen size={16} /></button>
       <button className="text-button subject-back-button" onClick={() => navigate('library')}>Explore all subjects</button>
     </div>
   )
@@ -1422,7 +1576,19 @@ function AppPreferences({ className = '', language, subjectId = 'science1', setL
   </div>
 }
 
-function AccountPage({ account, adminSession, setAccount, setAdminSession, navigate }) {
+function AccountPage({
+  account,
+  adminSession,
+  setAccount,
+  setAdminSession,
+  navigate,
+  progress,
+  quizHistory,
+  progressSharing = false,
+  progressSharingStatus = 'ready',
+  progressSyncStatus = '',
+  onProgressSharingChange = () => {},
+}) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1455,6 +1621,7 @@ function AccountPage({ account, adminSession, setAccount, setAdminSession, navig
     setBusy(true)
     setError('')
     try {
+      await clearPrivateOfflineLessons()
       const response = await fetch(account?.role === 'admin' ? '/api/admin/logout' : '/api/auth/logout', {
         method: 'POST',
         credentials: 'same-origin',
@@ -1492,8 +1659,65 @@ function AccountPage({ account, adminSession, setAccount, setAdminSession, navig
           <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
           <p className="admin-help">Accounts are created by an administrator. For access or a password reset, ask your administrator for a one-time setup link.</p>
         </form>}
+    {account?.role === 'student' && <ProgressSharingSettings
+      progress={progress}
+      quizHistory={quizHistory}
+      sharing={progressSharing}
+      loadStatus={progressSharingStatus}
+      syncStatus={progressSyncStatus}
+      onSharingChange={onProgressSharingChange}
+    />}
     {error && account && <p className="admin-error" role="alert">{error}</p>}
   </div>
+}
+
+function ProgressSharingSettings({ progress, quizHistory, sharing, loadStatus, syncStatus, onSharingChange }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function updateSharing(event) {
+    const enabled = event.target.checked
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch('/api/course-content?action=progress', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(enabled
+          ? { sharing: true, progress, quizHistory }
+          : { sharing: false }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not update progress sharing.')
+      onSharingChange(enabled)
+    } catch (updateError) {
+      setError(updateError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className="panel progress-sharing-settings">
+    <span className="eyebrow">PRIVACY</span>
+    <h2>Share learning progress</h2>
+    <label>
+      <input
+        type="checkbox"
+        checked={sharing}
+        disabled={busy || loadStatus === 'loading' || Boolean(loadStatus && loadStatus !== 'ready')}
+        onChange={updateSharing}
+      />
+      Let signed-in teachers and administrators view my progress
+    </label>
+    <p>When enabled, they can see your name, completed chapters, and quiz scores. Your progress stays private unless you turn this on. Turning it off deletes the shared copy.</p>
+    {loadStatus === 'loading' && <small role="status">Loading sharing preference…</small>}
+    {loadStatus && loadStatus !== 'loading' && loadStatus !== 'ready' && <p className="admin-error" role="alert">{loadStatus}</p>}
+    {syncStatus === 'syncing' && <small role="status">Syncing progress…</small>}
+    {syncStatus === 'synced' && <small role="status">Progress is up to date.</small>}
+    {syncStatus && !['syncing', 'synced'].includes(syncStatus) && <p className="admin-error" role="alert">{syncStatus}</p>}
+    {error && <p className="admin-error" role="alert">{error}</p>}
+  </section>
 }
 
 function PasswordField({ label, autoComplete, value, onChange }) {
@@ -2664,6 +2888,7 @@ function AdminPage({ onAdminSessionChange, adminSession, account, navigate }) {
     setBusy(true)
     setError('')
     try {
+      await clearPrivateOfflineLessons()
       await requestJson('/api/admin/logout', { method: 'POST' })
       setAuthStatus('signed-out')
       onAdminSessionChange(false)
@@ -2962,7 +3187,137 @@ function AdminPage({ onAdminSessionChange, adminSession, account, navigate }) {
   </div>
 }
 
-function DashboardPage({ chapters, openChapter, openQuizChapter, progress, completed, quizHistory }) {
+function TeacherProgressPanel() {
+  const [students, setStudents] = useState([])
+  const [status, setStatus] = useState('loading')
+  const [error, setError] = useState('')
+
+  const loadProgress = useCallback(async () => {
+    setStatus('loading')
+    setError('')
+    try {
+      const response = await fetch('/api/course-content?action=progress', { credentials: 'same-origin' })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not load shared student progress.')
+      setStudents(result.students)
+      setStatus('ready')
+    } catch (loadError) {
+      setError(loadError.message)
+      setStatus('error')
+    }
+  }, [])
+
+  useEffect(() => { void loadProgress() }, [loadProgress])
+
+  return <section className="panel shared-progress-panel">
+    <div className="shared-progress-heading">
+      <div><span className="eyebrow">STUDENT SUPPORT</span><h2>Shared student progress</h2></div>
+      <button className="secondary" type="button" onClick={() => void loadProgress()} disabled={status === 'loading'}>
+        {status === 'loading' ? 'Loading…' : 'Refresh'}
+      </button>
+    </div>
+    {error && <p className="admin-error" role="alert">{error}</p>}
+    {status === 'ready' && !students.length && <p className="admin-empty">No students have opted in to progress sharing.</p>}
+    {students.map(student => {
+      const attempts = Object.entries(student.quizHistory || {})
+        .flatMap(([chapterId, entry]) => (entry.attempts || []).map(attempt => ({ chapterId, ...attempt })))
+        .sort((left, right) => Date.parse(right.at) - Date.parse(left.at))
+      return <article className="shared-student-progress" key={student.id}>
+        <div>
+          <strong>{student.name}</strong>
+          <small>{Object.values(student.progress || {}).filter(Boolean).length} chapters completed · {attempts.length} quiz attempts shared</small>
+        </div>
+        {attempts.length > 0 && <ul>
+          {attempts.slice(0, 3).map((attempt, index) => {
+            const chapter = allCourseChapters.find(item => item.id === attempt.chapterId)
+            return <li key={`${attempt.chapterId}-${attempt.at}-${index}`}>
+              {chapter?.title || attempt.chapterId}: {attempt.score}/{attempt.total}
+            </li>
+          })}
+        </ul>}
+      </article>
+    })}
+  </section>
+}
+
+function OfflineLearningPanel() {
+  const [downloadProgress, setDownloadProgress] = useState(null)
+  const [lastUpdatedAt, setLastUpdatedAt] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    if (!('caches' in window)) return
+    caches.open('science-x-offline-content-v1')
+      .then(cache => cache.match('/__science-x-offline-resources__'))
+      .then(async response => {
+        if (!response) return
+        const result = await response.json()
+        if (active) setLastUpdatedAt(result.updatedAt)
+      })
+      .catch(loadError => {
+        console.error('Could not read the offline learning download status.', loadError)
+      })
+    return () => { active = false }
+  }, [])
+
+  async function refreshDownloads() {
+    setBusy(true)
+    setError('')
+    setDownloadProgress(null)
+    try {
+      if (!navigator.onLine) throw new Error('Connect to the internet before refreshing offline resources.')
+      if (!('serviceWorker' in navigator) || !('MessageChannel' in window)) {
+        throw new Error('Offline downloads are not supported by this browser.')
+      }
+      const registration = await navigator.serviceWorker.getRegistration('/')
+      const worker = registration?.active || navigator.serviceWorker.controller
+      if (!worker) throw new Error('Install or reload the app while online to enable offline downloads.')
+
+      await new Promise((resolve, reject) => {
+        const channel = new MessageChannel()
+        channel.port1.onmessage = event => {
+          const result = event.data
+          if (result.type === 'progress') setDownloadProgress(result)
+          if (result.type === 'complete') {
+            setDownloadProgress(null)
+            setLastUpdatedAt(result.updatedAt)
+            channel.port1.close()
+            resolve()
+          }
+          if (result.type === 'error') {
+            setDownloadProgress(null)
+            channel.port1.close()
+            reject(new Error(result.message))
+          }
+        }
+        worker.postMessage({ type: 'REFRESH_OFFLINE_RESOURCES' }, [channel.port2])
+      })
+    } catch (downloadError) {
+      setDownloadProgress(null)
+      setError(downloadError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className="panel offline-learning-panel">
+    <div>
+      <span className="eyebrow">LEARN ANYWHERE</span>
+      <h2>Offline learning resources</h2>
+      <p>Download published lessons, question banks, course files, and textbook PDFs to this device. Downloads use about 65 MB for textbooks, plus published files. Refresh after a new-content notification to get the latest resources.</p>
+    </div>
+    <button className="secondary" type="button" onClick={() => void refreshDownloads()} disabled={busy}>
+      {busy ? 'Downloading…' : lastUpdatedAt ? 'Refresh offline downloads' : 'Download all for offline'}
+    </button>
+    {downloadProgress && <p role="status">Downloading {downloadProgress.completed} of {downloadProgress.total}: {downloadProgress.current}</p>}
+    {lastUpdatedAt && <small role="status">Offline resources last refreshed {new Date(lastUpdatedAt).toLocaleString()}.</small>}
+    {error && <p className="admin-error" role="alert">{error}</p>}
+  </section>
+}
+
+function DashboardPage({ chapters, openChapter, openQuizChapter, progress, completed, quizHistory, canViewSharedProgress = false }) {
   const [dailyGoal, setDailyGoal] = useState(() => {
     try {
       const storedGoal = Number(localStorage.getItem(DAILY_PRACTICE_GOAL_KEY))
@@ -2994,6 +3349,8 @@ function DashboardPage({ chapters, openChapter, openQuizChapter, progress, compl
   }
   return <div className="content">
     <PageHeading eyebrow="YOUR LEARNING" title="Dashboard" text="Keep building momentum, one concept at a time." />
+    <OfflineLearningPanel />
+    {canViewSharedProgress && <TeacherProgressPanel />}
     <div className="stats-grid">
       <Stat label="Chapters completed" value={completed} total={`/ ${chapters.length}`} />
       <Stat label="Book progress" value={Math.round(completed / chapters.length * 100)} total="%" />
@@ -3197,6 +3554,7 @@ function TeacherPage() {
       question: sourceQuestion,
       answer: practiceAnswer,
       explanation: practiceExplanation,
+      citation,
     } = getTeacherAnswer({
       question,
       subjectId: subjectFilter === 'all' ? undefined : subjectFilter,
@@ -3210,6 +3568,9 @@ function TeacherPage() {
       'Science 1 textbook': 'Textbook chapter and page',
       'curated explanation': 'Study guide',
     }[source]
+    const sourceDetails = citation?.type === 'course-material'
+      ? `${subjects.find(item => item.id === citation.subjectId)?.name || 'Course'} · ${exactReference || citation.title}`
+      : referenceLabel
     const responseQuestion = sourceQuestion
     const responseAnswer = mode === 'Practice' ? (practiceAnswer || answer) : answer
     setMessages(m => [...m,
@@ -3218,7 +3579,7 @@ function TeacherPage() {
         role: 'assistant',
         question: responseQuestion,
         text: responseAnswer,
-        source: referenceLabel,
+        source: sourceDetails,
         explanation: mode === 'Practice' ? practiceExplanation : undefined,
       },
     ])
@@ -3567,6 +3928,76 @@ function QuestionBankPage({ chapter, openChapter, language }) {
       <p>The first completed bank is for Gravitation. Choose it to practise its exercise topics with worked solutions.</p>
       <button className="primary" onClick={() => openChapter('gravitation')}>Open Gravitation <ChevronRight size={16} /></button>
     </section>}
+  </div>
+}
+
+function SubjectQuestionBankPage({ subject }) {
+  const [search, setSearch] = useState('')
+  const [page, setPage] = useState(0)
+  const [answers, setAnswers] = useState({})
+  const pageSize = 20
+  const questions = localQuestionBankMaterials
+    .filter(material => material.subjectIds?.includes(subject.id))
+    .flatMap(material => (material.payload.questions || []).map((question, index) => ({
+      ...question,
+      key: `${material.title}-${question.id ?? index}`,
+      source: material.title,
+    })))
+  const query = search.trim().toLocaleLowerCase()
+  const filteredQuestions = questions.filter(question =>
+    `${question.category || ''} ${question.question} ${question.explanation || ''}`.toLocaleLowerCase().includes(query),
+  )
+  const pageCount = Math.ceil(filteredQuestions.length / pageSize)
+  const visibleQuestions = filteredQuestions.slice(page * pageSize, (page + 1) * pageSize)
+
+  function updateSearch(value) {
+    setSearch(value)
+    setPage(0)
+  }
+
+  return <div className="content question-bank">
+    <PageHeading eyebrow="SUBJECT PRACTICE" title={`${subject.name} question bank`} text="Practice questions from locally available subject banks. Choose an option to check the answer and explanation." />
+    <div className="question-bank-tools">
+      <label className="inline-search">
+        <Search size={18} />
+        <input aria-label="Search subject question bank" value={search} onChange={event => updateSearch(event.target.value)} placeholder="Search questions…" />
+      </label>
+      <span className="question-bank-count">{filteredQuestions.length} questions</span>
+    </div>
+    <div className="question-bank-list">
+      {visibleQuestions.map((question, index) => {
+        const selected = answers[question.key]
+        const correct = selected === question.correctIndex
+        return <article className="published-mcq-question" key={question.key}>
+          <small className="subject-bank-source">{question.category || question.source} · {page * pageSize + index + 1}</small>
+          <h4>{question.question}</h4>
+          <div className="published-mcq-options">
+            {question.options.map((option, optionIndex) => (
+              <button
+                type="button"
+                key={`${question.key}-${optionIndex}`}
+                disabled={selected !== undefined}
+                className={selected !== undefined
+                  ? optionIndex === question.correctIndex ? 'correct' : selected === optionIndex ? 'incorrect' : ''
+                  : ''}
+                aria-pressed={selected === optionIndex}
+                onClick={() => setAnswers(current => ({ ...current, [question.key]: optionIndex }))}
+              >{option}</button>
+            ))}
+          </div>
+          {selected !== undefined && <p className={correct ? 'mcq-correct-answer' : 'mcq-incorrect-answer'}>
+            {correct ? 'Correct!' : `Answer: ${question.options[question.correctIndex]}`}
+            {question.explanation && <span> {question.explanation}</span>}
+          </p>}
+        </article>
+      })}
+      {!visibleQuestions.length && <p className="question-bank-empty">No questions match your search.</p>}
+    </div>
+    {pageCount > 1 && <div className="question-bank-pagination">
+      <button className="secondary" type="button" disabled={page === 0} onClick={() => setPage(current => current - 1)}>Previous</button>
+      <span>Page {page + 1} of {pageCount}</span>
+      <button className="secondary" type="button" disabled={page + 1 >= pageCount} onClick={() => setPage(current => current + 1)}>Next</button>
+    </div>}
   </div>
 }
 

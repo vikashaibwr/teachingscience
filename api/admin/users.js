@@ -101,6 +101,7 @@ module.exports = async function handler(req, res) {
         database.collection('user_reset_tokens').deleteMany({ userId }),
         database.collection('push_subscriptions').deleteMany({ userId }),
         database.collection('notification_reads').deleteMany({ userId }),
+        database.collection('learning_progress').deleteOne({ _id: userId }),
       ])
       const result = await users.deleteOne({
         _id: userId,
