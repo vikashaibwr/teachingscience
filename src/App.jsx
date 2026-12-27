@@ -3194,7 +3194,7 @@ function TeacherPage() {
       text: answer,
       source,
       reference: exactReference,
-      question: practiceQuestion,
+      question: sourceQuestion,
       answer: practiceAnswer,
       explanation: practiceExplanation,
     } = getTeacherAnswer({
@@ -3210,7 +3210,7 @@ function TeacherPage() {
       'Science 1 textbook': 'Textbook chapter and page',
       'curated explanation': 'Study guide',
     }[source]
-    const responseQuestion = mode === 'Practice' ? (practiceQuestion || question) : question
+    const responseQuestion = sourceQuestion
     const responseAnswer = mode === 'Practice' ? (practiceAnswer || answer) : answer
     setMessages(m => [...m,
       { role: 'user', text: question },

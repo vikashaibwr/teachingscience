@@ -31,6 +31,7 @@ test('AI Teacher explains the SI units of mass, weight, g, and G', () => {
   assert.match(result.text, /kilogram \(kg\)/)
   assert.match(result.text, /newton \(N\)/)
   assert.match(result.text, /N·m²\/kg²/)
+  assert.equal(result.question, 'Match each quantity to its meaning and SI unit: mass, weight, acceleration due to gravity, and the universal gravitational constant G.')
 })
 
 test('AI Teacher returns the curated question and answer together in Practice mode', () => {
@@ -177,7 +178,7 @@ test('AI Teacher retrieves saved subject MCQs and avoids unrelated material', ()
   }]
   const saved = getTeacherAnswer({
     subjectId: 'math1',
-    question: 'Solve x + 2 = 5',
+    question: 'Find the value of x when x + 2 = 5',
     materials,
   })
   const unrelated = getTeacherAnswer({
@@ -189,6 +190,7 @@ test('AI Teacher retrieves saved subject MCQs and avoids unrelated material', ()
 
   assert.match(saved.text, /Answer: x = 3/)
   assert.match(saved.text, /Subtract 2 from both sides/)
+  assert.equal(saved.question, 'What is the solution of x + 2 = 5?')
   assert.equal(unrelated.source, 'no local match')
   assert.match(unrelated.text, /Hindi question/)
 })

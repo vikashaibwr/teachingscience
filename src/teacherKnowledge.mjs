@@ -6,6 +6,7 @@ const stopWords = new Set([
 const curatedAnswers = [
   {
     subjectId: 'science1',
+    question: 'A planet moves from a circular orbit of radius R to one of radius 3R. If its original period is T, what is its new period?',
     requiredGroups: [
       ['orbit', 'orbital motion', 'कक्षा'],
       ['period', 'आवर्तकाल'],
@@ -22,6 +23,7 @@ const curatedAnswers = [
   },
   {
     subjectId: 'science1',
+    question: 'Match each quantity to its meaning and SI unit: mass, weight, acceleration due to gravity, and the universal gravitational constant G.',
     requiredGroups: [
       ['mass'],
       ['weight'],
@@ -41,11 +43,13 @@ const curatedAnswers = [
   },
   {
     subjectId: 'hindi-grammar',
+    question: '‘महोत्सव’ शब्द का सही संधि-विच्छेद क्या है?',
     requiredGroups: [['महोत्सव'], ['संधि', 'विच्छेद']],
     answer: 'महा + उत्सव = महोत्सव। यहाँ आ और उ के मेल से ओ बनता है। यह गुण संधि है।',
   },
   {
     subjectId: 'hindi-grammar',
+    question: '‘राजपुत्र’ में कौन-सा समास है?',
     requiredGroups: [['राजपुत्र'], ['समास', 'विग्रह', 'कौन']],
     answer: 'राजपुत्र में तत्पुरुष समास है। विग्रह: राजा का पुत्र। यहाँ संबंध कारक का लोप है, इसलिए यह षष्ठी तत्पुरुष समास है।',
   },
@@ -144,7 +148,17 @@ function findStoredAnswer(question, subjectId, materials, mode) {
     }
   }
   if (mode === 'Quick revision') {
-    return `Quick revision: ${answer}\nSaved course material: ${match.material.title}`
+    return {
+      text: `Quick revision: ${answer}\nSaved course material: ${match.material.title}`,
+      question: match.item.question,
+      reference: match.material.title,
+      citation: {
+        type: 'course-material',
+        title: match.material.title,
+        subjectId: match.material.subjectId,
+        question: match.item.question,
+      },
+    }
   }
   const steps = Array.isArray(match.item.steps) ? match.item.steps : []
   const text = [
@@ -164,6 +178,7 @@ function findStoredAnswer(question, subjectId, materials, mode) {
       subjectId: match.material.subjectId,
       question: match.item.question,
     },
+    question: match.item.question,
   }
 }
 
@@ -230,7 +245,7 @@ export function getTeacherAnswer({
     source: 'curated explanation',
     reference: 'Built-in curated study guide',
     citation: { type: 'curated', title: 'Built-in curated study guide' },
-    question: mode === 'Practice' ? question : undefined,
+    question: curated.question,
     answer: mode === 'Practice' ? curated.answer : undefined,
   }
 
@@ -240,7 +255,7 @@ export function getTeacherAnswer({
     source: 'saved course material',
     reference: typeof savedAnswer === 'string' ? undefined : savedAnswer.reference,
     citation: typeof savedAnswer === 'string' ? undefined : savedAnswer.citation,
-    question: typeof savedAnswer === 'string' ? undefined : savedAnswer.question,
+    question: typeof savedAnswer === 'string' ? undefined : savedAnswer.question || savedAnswer.citation?.question,
     answer: typeof savedAnswer === 'string' ? undefined : savedAnswer.answer,
     explanation: typeof savedAnswer === 'string' ? undefined : savedAnswer.explanation,
   }
