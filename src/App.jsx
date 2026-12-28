@@ -1251,10 +1251,10 @@ function App() {
             guestMode={guestMode}
           />
         )}
-        {page === 'admin' && <AdminPage onAdminSessionChange={setAdminSession} adminSession={adminSession} account={account} navigate={navigate} />}
+        {page === 'admin' && <AdminPage onAdminSessionChange={setAdminSession} adminSession={adminSession} account={account} setAccount={updateAccount} navigate={navigate} />}
         {page === 'admin-test' && (adminSession
           ? <AdminTestPage navigate={navigate} />
-          : <AdminPage onAdminSessionChange={setAdminSession} adminSession={adminSession} account={account} navigate={navigate} />)}
+          : <AdminPage onAdminSessionChange={setAdminSession} adminSession={adminSession} account={account} setAccount={updateAccount} navigate={navigate} />)}
         </div>
       </main>
       <nav className="mobile-bottom-nav" aria-label="Primary navigation">
@@ -2758,9 +2758,10 @@ function AdminTestPage({ navigate }) {
   </div>
 }
 
-function AdminPage({ onAdminSessionChange, adminSession, account, navigate }) {
+function AdminPage({ onAdminSessionChange, adminSession, account, setAccount, navigate }) {
   const [authStatus, setAuthStatus] = useState('checking')
   const [authError, setAuthError] = useState('')
+  const [loginMode, setLoginMode] = useState('admin')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [chapterId, setChapterId] = useState(curriculum.chapters[0].id)
@@ -3078,13 +3079,27 @@ function AdminPage({ onAdminSessionChange, adminSession, account, navigate }) {
 
   if (authStatus === 'signed-out') {
     return <div className="content admin-content">
-      <PageHeading eyebrow="SECURE ADMINISTRATION" title="Sign in to manage lessons" text="Admin credentials are stored on the server and never in the browser." />
-      <form className="admin-login panel" onSubmit={signIn}>
-        <label>Username<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required /></label>
-        <PasswordField label="Password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
-        {authError && <p className="admin-error" role="alert">{authError}</p>}
-        <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-      </form>
+      <div className="admin-login-mode-switch" role="group" aria-label="Choose sign-in type">
+        <button type="button" className={loginMode === 'admin' ? 'active' : ''} aria-pressed={loginMode === 'admin'} onClick={() => setLoginMode('admin')}>Administrator</button>
+        <button type="button" className={loginMode === 'student' ? 'active' : ''} aria-pressed={loginMode === 'student'} onClick={() => setLoginMode('student')}>Student / Teacher</button>
+      </div>
+      {loginMode === 'admin'
+        ? <>
+          <PageHeading eyebrow="SECURE ADMINISTRATION" title="Sign in to manage lessons" text="Admin credentials are stored on the server and never in the browser." />
+          <form className="admin-login panel" onSubmit={signIn}>
+            <label>Username<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required /></label>
+            <PasswordField label="Password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
+            {authError && <p className="admin-error" role="alert">{authError}</p>}
+            <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          </form>
+        </>
+        : <AccountPage
+          account={account}
+          adminSession={false}
+          setAccount={setAccount}
+          setAdminSession={onAdminSessionChange}
+          navigate={navigate}
+        />}
     </div>
   }
 

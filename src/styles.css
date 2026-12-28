@@ -1028,6 +1028,33 @@ textarea:focus {
   border-radius: 18px;
   box-shadow: var(--shadow-card);
 }
+.admin-login-mode-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  width: min(100%, 520px);
+  margin: 0 0 26px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #eef0f7;
+}
+.admin-login-mode-switch button {
+  min-height: 42px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #68748a;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background .16s ease, box-shadow .16s ease, color .16s ease;
+}
+.admin-login-mode-switch button.active {
+  background: #fff;
+  color: #5146bd;
+  box-shadow: 0 2px 8px rgba(31, 42, 74, .1);
+}
+.admin-login-mode-switch button:focus-visible { outline-offset: -2px; }
 .admin-login label,
 .admin-upload label,
 .admin-draft-picker label,
@@ -1177,6 +1204,9 @@ textarea:focus {
 [data-theme="dark"] .auth-admin-entry { background: #252d3b; border-color: #3a4559; }
 [data-theme="dark"] .auth-admin-entry strong { color: #e3e8f1; }
 [data-theme="dark"] .auth-admin-entry span { color: #b4bfd0; }
+[data-theme="dark"] .admin-login-mode-switch { background: #1b2130; border-color: #30394a; }
+[data-theme="dark"] .admin-login-mode-switch button { color: #b4bfd0; }
+[data-theme="dark"] .admin-login-mode-switch button.active { background: #302d49; color: #d0caff; }
 [data-theme="dark"] .auth-access .account-login .admin-help,
 [data-theme="dark"] .guest-preview { background: #252d3b; border-color: #3a4559; }
 [data-theme="dark"] .guest-preview h2,
