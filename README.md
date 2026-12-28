@@ -23,6 +23,19 @@ npm test
 npm run preview
 ```
 
+## Android app (APK)
+
+The Android app is a Capacitor shell around the live website at `https://teachingscience.vercel.app`. It uses the website's same-origin `/api` endpoints, so accounts, course content, and backend data remain shared. The app requires an internet connection and displays the current deployed site; it does not bundle a separate backend or an offline copy of the lessons.
+
+To build an installable debug APK, install Android Studio with Android SDK API 37 and Java, then run:
+
+```bash
+npm install
+npm run android:apk
+```
+
+The APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`. Install it on a connected Android phone with `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`, or copy the APK to the phone and open it to install. If the deployed website URL changes, update `server.url` in [`capacitor.config.json`](./capacitor.config.json) and rebuild.
+
 The app includes chapter learning pages, source PDF viewing, progress tracking, a local AI Teacher, chapter revision notes, assessments, worked question banks, dark mode, and interactive simulations. All six Mathematics 1 chapters and Mathematics 2 Chapter 1 include original concept explanations, formula-library sections, and worked practice organised by practice-set topics. Learners can resume a chapter, revisit recent chapters, choose a preferred lesson language where translations exist, adjust text size, and use mobile navigation, a skip-to-content link, visible keyboard focus, and reduced-motion support. Course progress uses the selected subject’s actual chapter count. Guest learners can browse without an account; chapter progress is saved locally only after sign-in. Science 2 provides all ten chapters with original English/Hindi summaries, concept checks, revision notes, practice questions, formula references, study activities, and the complete source books in both languages. The AI Teacher does not call an external model: it searches bundled question banks and assessments, published course MCQs across subjects, curated explanations, available Science 1 textbook text, and Science 2 practice questions. Subject filtering is optional.
 
 ## Advanced learning and offline support

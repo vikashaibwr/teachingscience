@@ -1,0 +1,10 @@
+{
+  "appId": "com.sciencex.learning",
+  "appName": "Science X",
+  "webDir": "android-web",
+  "server": {
+    "url": "https://teachingscience.vercel.app",
+    "cleartext": false,
+    "androidScheme": "https"
+  }
+}
