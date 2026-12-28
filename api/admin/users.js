@@ -3,7 +3,10 @@ const { getDatabase } = require('../_lib/database.cjs')
 const { assertSameOrigin, handleError, readJson, requireMethod, sendJson } = require('../_lib/http.cjs')
 const { createSetupLink, createUserRecord } = require('../_lib/user-management.cjs')
 
+const ONLINE_WINDOW_MS = 2 * 60 * 1000
+
 function accountSummary(user) {
+  const lastActiveAt = user.lastActiveAt || null
   return {
     id: String(user._id),
     name: user.name,
@@ -12,6 +15,9 @@ function accountSummary(user) {
     status: user.status,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt || null,
+    lastActiveAt,
+    lastUsedAt: lastActiveAt || user.lastLoginAt || null,
+    online: Boolean(lastActiveAt && Date.now() - new Date(lastActiveAt).getTime() <= ONLINE_WINDOW_MS),
   }
 }
 

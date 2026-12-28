@@ -30,7 +30,10 @@ module.exports = async function handler(req, res) {
       return
     }
 
-    await database.collection('users').updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } })
+    await database.collection('users').updateOne(
+      { _id: user._id },
+      { $set: { lastLoginAt: new Date(), sessionVersion: user.sessionVersion || 0 } },
+    )
     res.setHeader('Set-Cookie', createUserSessionCookie(user))
     sendJson(res, 200, {
       account: { id: String(user._id), name: user.name, email: user.email, role: user.role },

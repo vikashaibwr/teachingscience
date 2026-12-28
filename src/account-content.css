@@ -81,7 +81,14 @@
 .admin-user-row .admin-user-actions{display:flex;align-items:center;gap:7px}
 .admin-user-row strong{font-size:12px}
 .admin-user-row span,.admin-user-row small{color:#7d889a;font-size:10px;overflow-wrap:anywhere}
+.admin-user-presence{display:flex;align-items:center;gap:6px}
+.admin-user-presence>span{width:7px;height:7px;flex:none;border-radius:50%;background:#8993a3}
+.admin-user-presence.online{color:#27825e}
+.admin-user-presence.online>span{background:#32a875}
+.admin-user-presence.offline{color:#7d889a}
+.admin-user-details{min-width:220px}
 .admin-delete-button{color:#a84949}
+[data-theme="dark"] .admin-user-presence.online{color:#79d3aa}
 [data-theme="dark"] .admin-user-search input{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
 [data-theme="dark"] .content-filter-row select,[data-theme="dark"] .content-upload-form input,[data-theme="dark"] .content-upload-form select,[data-theme="dark"] .content-upload-form textarea,[data-theme="dark"] .content-edit-form input,[data-theme="dark"] .content-edit-form select,[data-theme="dark"] .content-edit-form textarea,[data-theme="dark"] .reset-link-box input{background:#252d3b;border-color:#3a4559;color:#e3e8f1}
 [data-theme="dark"] .published-mcq-question{background:#252d3b;border-color:#3a4559}

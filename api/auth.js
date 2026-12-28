@@ -3,6 +3,7 @@ const { sendJson } = require('./_lib/http.cjs')
 const handlers = {
   login: require('./_lib/auth-routes/login.cjs'),
   logout: require('./_lib/auth-routes/logout.cjs'),
+  presence: require('./_lib/auth-routes/presence.cjs'),
   reset: require('./_lib/auth-routes/reset.cjs'),
   session: require('./_lib/auth-routes/session.cjs'),
 }

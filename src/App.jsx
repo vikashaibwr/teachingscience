@@ -704,6 +704,38 @@ function App() {
     }
   }, [account?.id, account?.role, progress, authStatus, guestMode])
   useEffect(() => {
+    if (authStatus !== 'authenticated' || guestMode || !account?.id ||
+      !['student', 'teacher'].includes(account.role)) return
+
+    let active = true
+    const sendPresence = async () => {
+      if (!active || document.visibilityState !== 'visible' || navigator.onLine === false) return
+      try {
+        const response = await fetch('/api/auth?action=presence', {
+          method: 'POST',
+          credentials: 'same-origin',
+        })
+        if (!response.ok) {
+          const result = await readApiJson(response)
+          throw new Error(result.error || 'Could not update account activity.')
+        }
+      } catch (error) {
+        console.error('Science X could not update account activity', error)
+      }
+    }
+    const timer = window.setInterval(() => { void sendPresence() }, 60_000)
+    const updatePresence = () => { void sendPresence() }
+    document.addEventListener('visibilitychange', updatePresence)
+    window.addEventListener('online', updatePresence)
+    void sendPresence()
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', updatePresence)
+      window.removeEventListener('online', updatePresence)
+    }
+  }, [account?.id, account?.role, authStatus, guestMode])
+  useEffect(() => {
     if (authStatus !== 'authenticated' || account?.role !== 'student') {
       setProgressSharing(false)
       setProgressSharingAccountId('')
@@ -2211,6 +2243,13 @@ function PublishedMcq({ item }) {
   </div>
 }
 
+function formatAdminUserDate(value) {
+  if (!value) return 'Never'
+  const date = new Date(value)
+  if (!Number.isFinite(date.getTime())) return 'Unknown'
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
+
 function AdminAccountsPanel() {
   const [users, setUsers] = useState([])
   const [status, setStatus] = useState('loading')
@@ -2227,8 +2266,8 @@ function AdminAccountsPanel() {
     return !query || user.name.toLowerCase().includes(query) || user.email.toLowerCase().includes(query)
   })
 
-  async function loadUsers() {
-    setStatus('loading')
+  async function loadUsers(showLoading = true) {
+    if (showLoading) setStatus('loading')
     setError('')
     try {
       const response = await fetch('/api/admin/users', { credentials: 'same-origin' })
@@ -2238,11 +2277,17 @@ function AdminAccountsPanel() {
       setStatus('ready')
     } catch (err) {
       setError(err.message)
-      setStatus('error')
+      if (showLoading) setStatus('error')
     }
   }
 
-  useEffect(() => { loadUsers() }, [])
+  useEffect(() => {
+    void loadUsers()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void loadUsers(false)
+    }, 60_000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   async function createAccount(event) {
     event.preventDefault()
@@ -2355,7 +2400,7 @@ function AdminAccountsPanel() {
   }
 
   return <section className="admin-users-panel">
-    <div className="admin-review-head"><div><span className="eyebrow">ACCOUNT MANAGEMENT</span><h2>All user accounts</h2><p>Search, create, suspend, reactivate, or delete student and teacher accounts.</p></div>
+    <div className="admin-review-head"><div><span className="eyebrow">ACCOUNT MANAGEMENT</span><h2>All user accounts</h2><p>Online means active within the last two minutes. Search, create, suspend, reactivate, or delete student and teacher accounts.</p></div>
       <button className="secondary" onClick={loadUsers} disabled={status === 'loading'}>Refresh accounts</button></div>
     {status === 'ready' && users.length > 0 && <label className="admin-user-search">Search by name or email<input type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} placeholder="Enter a name or email" /></label>}
     <form className="panel content-upload-form" onSubmit={createAccount}>
@@ -2372,7 +2417,12 @@ function AdminAccountsPanel() {
     {status === 'ready' && !users.length && <p className="admin-empty">No student or teacher accounts have been created.</p>}
     {status === 'ready' && users.length > 0 && !matchingUsers.length && <p className="admin-empty">No accounts match “{searchQuery}”.</p>}
     {matchingUsers.map(user => <article className="panel admin-user-row" key={user.id}>
-      <div><strong>{user.name}</strong><span>{user.email}</span><small>{user.role} · {user.status}</small></div>
+      <div className="admin-user-details"><strong>{user.name}</strong><span>{user.email}</span><small>{user.role} · {user.status}</small>
+        <small className={`admin-user-presence ${user.online ? 'online' : 'offline'}`}><span aria-hidden="true" />{user.online ? 'Online now' : 'Offline'}</small>
+        <small>Last used: {formatAdminUserDate(user.lastUsedAt)}</small>
+        <small>Last login: {formatAdminUserDate(user.lastLoginAt)}</small>
+        <small>Account created: {formatAdminUserDate(user.createdAt)}</small>
+      </div>
       <div className="admin-user-actions">
         <button className="secondary" onClick={() => resetAccount(user)} disabled={busy}>{user.status === 'pending' ? 'Create setup link' : 'Reset password'}</button>
         {user.status === 'active' && <button className="secondary" onClick={() => changeAccountStatus(user, 'suspended')} disabled={busy}>Suspend</button>}

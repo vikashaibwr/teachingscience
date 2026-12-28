@@ -269,6 +269,8 @@ test('admin can list accounts and suspend or reactivate users with session revoc
   assert.equal(listed.status, 200)
   assert.equal(listed.body.users.length, 1)
   assert.equal('passwordHash' in listed.body.users[0], false)
+  assert.equal(listed.body.users[0].online, false)
+  assert.equal(listed.body.users[0].lastUsedAt, null)
 
   const suspended = await call(createUserHandler, {
     method: 'PATCH',
@@ -297,6 +299,28 @@ test('admin can list accounts and suspend or reactivate users with session revoc
   const freshCookie = auth.createUserSessionCookie(user).split(';')[0]
   const activeSession = await call(authHandler, { method: 'GET', url: '/api/auth?action=session', cookie: freshCookie })
   assert.equal(activeSession.body.authenticated, true)
+  const anonymousPresence = await call(authHandler, {
+    method: 'POST',
+    url: '/api/auth?action=presence',
+  })
+  assert.equal(anonymousPresence.status, 401)
+  const loggedInList = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
+  assert.equal(loggedInList.body.users[0].online, false)
+  assert.equal(loggedInList.body.users[0].lastUsedAt, loggedInList.body.users[0].lastLoginAt)
+
+  const presence = await call(authHandler, {
+    method: 'POST',
+    url: '/api/auth?action=presence',
+    cookie: freshCookie,
+  })
+  assert.equal(presence.status, 200)
+  assert.ok(user.lastActiveAt instanceof Date)
+  const updatedList = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
+  assert.equal(updatedList.body.users[0].online, true)
+  assert.equal(Date.parse(updatedList.body.users[0].lastUsedAt), user.lastActiveAt.getTime())
+  user.lastActiveAt = new Date(Date.now() - 3 * 60_000)
+  const inactiveList = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
+  assert.equal(inactiveList.body.users[0].online, false)
 })
 
 test('admin deletion removes account tokens and user-specific records without deleting admin records', async () => {
