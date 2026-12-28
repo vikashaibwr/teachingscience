@@ -1,4 +1,4 @@
-const { getCurrentAccount, getUserSession } = require('../auth.cjs')
+const { getCurrentAccount, getUserSession, isAdminSession } = require('../auth.cjs')
 const { getDatabase } = require('../database.cjs')
 const { assertSameOrigin, handleError, requireMethod, sendJson } = require('../http.cjs')
 
@@ -6,6 +6,27 @@ module.exports = async function handler(req, res) {
   if (!requireMethod(req, res, 'POST')) return
   try {
     assertSameOrigin(req)
+    if (isAdminSession(req)) {
+      const { database } = await getDatabase()
+      const lastActiveAt = new Date()
+      await database.collection('admin_presence').updateOne(
+        { _id: process.env.ADMIN_USERNAME },
+        {
+          $set: {
+            name: 'Administrator',
+            email: process.env.ADMIN_USERNAME || '',
+            role: 'admin',
+            status: 'active',
+            lastActiveAt,
+          },
+          $setOnInsert: { createdAt: lastActiveAt },
+        },
+        { upsert: true },
+      )
+      sendJson(res, 200, { success: true })
+      return
+    }
+
     const session = getUserSession(req)
     if (!session) {
       sendJson(res, 401, { error: 'Sign-in is required.' })

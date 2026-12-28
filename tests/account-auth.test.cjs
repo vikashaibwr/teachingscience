@@ -11,6 +11,7 @@ const originalEnvironment = {
 }
 const originalGetDatabase = databaseModule.getDatabase
 const users = new Map()
+const adminPresence = new Map()
 const resetTokens = new Map()
 const userRecords = new Map([
   ['push_subscriptions', new Map()],
@@ -86,6 +87,22 @@ databaseModule.getDatabase = async () => {
     database: {
       collection(name) {
         if (name === 'users') return userCollection
+        if (name === 'admin_presence') {
+          return {
+            async findOne(filter) {
+              return adminPresence.get(filter._id) || null
+            },
+            async updateOne(filter, update, options = {}) {
+              const existing = adminPresence.get(filter._id)
+              if (!existing && !options.upsert) return { matchedCount: 0 }
+              const record = existing || { _id: filter._id }
+              if (!existing) Object.assign(record, update.$setOnInsert || {})
+              Object.assign(record, update.$set || {})
+              adminPresence.set(filter._id, record)
+              return { matchedCount: existing ? 1 : 0, upsertedCount: existing ? 0 : 1 }
+            },
+          }
+        }
         if (name === 'user_reset_tokens') return tokenCollection
         if (userRecords.has(name)) {
           return {
@@ -146,6 +163,34 @@ test('anonymous and environment-admin session checks do not require MongoDB', as
   assert.equal(adminResult.body.account.role, 'admin')
 })
 
+test('all account roles use the shared login route and admin presence appears in the account list', async () => {
+  adminPresence.clear()
+  const signedIn = await call(authHandler, {
+    url: '/api/auth?action=login',
+    body: { identifier: 'account-admin', password: 'admin-password' },
+  })
+  assert.equal(signedIn.status, 200)
+  assert.equal(signedIn.body.account.role, 'admin')
+  const adminUserCookieHeader = signedIn.headers['Set-Cookie'].find(cookie => cookie.startsWith('science_admin='))
+  assert.ok(adminUserCookieHeader)
+  assert.ok(signedIn.headers['Set-Cookie'].some(cookie => cookie.startsWith('science_account=;')))
+  assert.ok(adminPresence.get('account-admin').lastLoginAt instanceof Date)
+
+  const adminUserCookie = adminUserCookieHeader.split(';')[0]
+  const heartbeat = await call(authHandler, {
+    method: 'POST',
+    url: '/api/auth?action=presence',
+    cookie: adminUserCookie,
+  })
+  assert.equal(heartbeat.status, 200)
+  assert.ok(adminPresence.get('account-admin').lastActiveAt instanceof Date)
+
+  const listed = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
+  const admin = listed.body.users.find(user => user.role === 'admin')
+  assert.equal(admin.id, 'environment-admin')
+  assert.equal(admin.online, true)
+})
+
 async function call(handler, { method = 'POST', url = '/', body, cookie, origin = 'https://science.test' } = {}) {
   const headers = { host: 'science.test', origin }
   if (cookie) headers.cookie = cookie
@@ -195,12 +240,14 @@ test('admin setup link activates an account once, then the user can sign in', as
 
   const signedIn = await call(authHandler, {
     url: '/api/auth?action=login',
-    body: { email: 'student@example.test', password },
+    body: { identifier: 'student@example.test', password },
   })
   assert.equal(signedIn.status, 200)
-  assert.match(signedIn.headers['Set-Cookie'], /^science_account=/)
+  const userCookieHeader = signedIn.headers['Set-Cookie'].find(cookie => cookie.startsWith('science_account='))
+  assert.ok(userCookieHeader)
+  assert.ok(signedIn.headers['Set-Cookie'].some(cookie => cookie.startsWith('science_admin=;')))
 
-  const cookie = signedIn.headers['Set-Cookie'].split(';')[0]
+  const cookie = userCookieHeader.split(';')[0]
   const session = await call(authHandler, {
     method: 'GET',
     url: '/api/auth?action=session',
@@ -267,10 +314,11 @@ test('admin can list accounts and suspend or reactivate users with session revoc
 
   const listed = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
   assert.equal(listed.status, 200)
-  assert.equal(listed.body.users.length, 1)
-  assert.equal('passwordHash' in listed.body.users[0], false)
-  assert.equal(listed.body.users[0].online, false)
-  assert.equal(listed.body.users[0].lastUsedAt, null)
+  assert.equal(listed.body.users.length, 2)
+  const listedUser = listed.body.users.find(item => item.id === user._id)
+  assert.equal('passwordHash' in listedUser, false)
+  assert.equal(listedUser.online, false)
+  assert.equal(listedUser.lastUsedAt, null)
 
   const suspended = await call(createUserHandler, {
     method: 'PATCH',
@@ -305,8 +353,9 @@ test('admin can list accounts and suspend or reactivate users with session revoc
   })
   assert.equal(anonymousPresence.status, 401)
   const loggedInList = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
-  assert.equal(loggedInList.body.users[0].online, false)
-  assert.equal(loggedInList.body.users[0].lastUsedAt, loggedInList.body.users[0].lastLoginAt)
+  const loggedInUser = loggedInList.body.users.find(item => item.id === user._id)
+  assert.equal(loggedInUser.online, false)
+  assert.equal(loggedInUser.lastUsedAt, loggedInUser.lastLoginAt)
 
   const presence = await call(authHandler, {
     method: 'POST',
@@ -316,11 +365,12 @@ test('admin can list accounts and suspend or reactivate users with session revoc
   assert.equal(presence.status, 200)
   assert.ok(user.lastActiveAt instanceof Date)
   const updatedList = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
-  assert.equal(updatedList.body.users[0].online, true)
-  assert.equal(Date.parse(updatedList.body.users[0].lastUsedAt), user.lastActiveAt.getTime())
+  const updatedUser = updatedList.body.users.find(item => item.id === user._id)
+  assert.equal(updatedUser.online, true)
+  assert.equal(Date.parse(updatedUser.lastUsedAt), user.lastActiveAt.getTime())
   user.lastActiveAt = new Date(Date.now() - 3 * 60_000)
   const inactiveList = await call(createUserHandler, { method: 'GET', cookie: adminCookie })
-  assert.equal(inactiveList.body.users[0].online, false)
+  assert.equal(inactiveList.body.users.find(item => item.id === user._id).online, false)
 })
 
 test('admin deletion removes account tokens and user-specific records without deleting admin records', async () => {

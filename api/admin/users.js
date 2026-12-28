@@ -39,11 +39,24 @@ module.exports = async function handler(req, res) {
     const { database } = await getDatabase()
 
     if (req.method === 'GET') {
-      const users = await database.collection('users')
-        .find({}, { projection: { passwordHash: 0 } })
-        .sort({ createdAt: -1 })
-        .toArray()
-      sendJson(res, 200, { users: users.map(accountSummary) })
+      const [users, adminPresence] = await Promise.all([
+        database.collection('users')
+          .find({}, { projection: { passwordHash: 0 } })
+          .sort({ createdAt: -1 })
+          .toArray(),
+        database.collection('admin_presence').findOne({ _id: process.env.ADMIN_USERNAME }),
+      ])
+      const admin = process.env.ADMIN_USERNAME
+        ? accountSummary({
+          ...adminPresence,
+          _id: 'environment-admin',
+          name: 'Administrator',
+          email: process.env.ADMIN_USERNAME,
+          role: 'admin',
+          status: 'active',
+        })
+        : null
+      sendJson(res, 200, { users: [...users.map(accountSummary), ...(admin ? [admin] : [])] })
       return
     }
 

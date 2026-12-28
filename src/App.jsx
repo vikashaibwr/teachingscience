@@ -436,10 +436,10 @@ function AuthAccessPage({ account, adminSession, authError, setAccount, setAdmin
       setAdminSession={setAdminSession}
       navigate={navigate}
     />
-    <section className="auth-admin-entry" aria-label="Administrator sign-in">
-      <div><strong>Administrator?</strong><span>Manage accounts and course content.</span></div>
+    <section className="auth-admin-entry" aria-label="Administrator access">
+      <div><strong>Administrator?</strong><span>Use the same sign-in form with your admin username.</span></div>
       <button className="secondary" type="button" onClick={() => navigate('admin')}>
-        Admin sign-in <ChevronRight size={15} />
+        Admin panel <ChevronRight size={15} />
       </button>
     </section>
     <section className="guest-preview">
@@ -705,7 +705,7 @@ function App() {
   }, [account?.id, account?.role, progress, authStatus, guestMode])
   useEffect(() => {
     if (authStatus !== 'authenticated' || guestMode || !account?.id ||
-      !['student', 'teacher'].includes(account.role)) return
+      !['student', 'teacher', 'admin'].includes(account.role)) return
 
     let active = true
     const sendPresence = async () => {
@@ -1627,7 +1627,7 @@ function AccountPage({
   progressSyncStatus = '',
   onProgressSharingChange = () => {},
 }) {
-  const [email, setEmail] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -1641,13 +1641,14 @@ function AccountPage({
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ identifier, password }),
       })
       const result = await readApiJson(response)
       if (!response.ok) throw new Error(result.error || 'Sign-in failed.')
       setAccount(result.account)
+      setAdminSession(result.account.role === 'admin')
       setPassword('')
-      navigate('home')
+      navigate(result.account.role === 'admin' ? 'admin' : 'home')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -1676,12 +1677,13 @@ function AccountPage({
   }
 
   return <div className="content account-page">
-    <PageHeading eyebrow="STUDENT & TEACHER ACCESS" title="Your account" text="Sign in to access your learning account or teacher content tools." />
+    <PageHeading eyebrow="ACCOUNT ACCESS" title="Your account" text="Sign in with your account email or administrator username." />
     {account
       ? <section className="panel account-card">
         <div><span className="eyebrow">SIGNED IN AS {account.role.toUpperCase()}</span><h2>{account.name}</h2><p>{account.email}</p></div>
         <div className="account-actions">
           {account.role === 'teacher' && <button className="primary" onClick={() => navigate('home')}>Open course tools</button>}
+          {account.role === 'admin' && <button className="primary" onClick={() => navigate('admin')}>Open admin panel</button>}
           <button className="secondary" onClick={signOut} disabled={busy}>{busy ? 'Signing out…' : 'Sign out'}</button>
         </div>
       </section>
@@ -1691,11 +1693,11 @@ function AccountPage({
           <button className="primary" onClick={() => navigate('admin')}>Open admin panel</button>
         </section>
         : <form className="admin-login account-login panel" onSubmit={signIn}>
-          <label>Email<input type="email" autoComplete="username" value={email} onChange={event => setEmail(event.target.value)} required /></label>
+          <label>Email or admin username<input autoComplete="username" value={identifier} onChange={event => setIdentifier(event.target.value)} required /></label>
           <PasswordField label="Password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
           {error && <p className="admin-error" role="alert">{error}</p>}
           <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-          <p className="admin-help">Accounts are created by an administrator. For access or a password reset, ask your administrator for a one-time setup link.</p>
+          <p className="admin-help">Students and teachers sign in with their account email. Administrators use their admin username. Ask an administrator for access or a one-time password setup link.</p>
         </form>}
     {account?.role === 'student' && <ProgressSharingSettings
       progress={progress}
@@ -2423,12 +2425,12 @@ function AdminAccountsPanel() {
         <small>Last login: {formatAdminUserDate(user.lastLoginAt)}</small>
         <small>Account created: {formatAdminUserDate(user.createdAt)}</small>
       </div>
-      <div className="admin-user-actions">
+      {user.role !== 'admin' && <div className="admin-user-actions">
         <button className="secondary" onClick={() => resetAccount(user)} disabled={busy}>{user.status === 'pending' ? 'Create setup link' : 'Reset password'}</button>
         {user.status === 'active' && <button className="secondary" onClick={() => changeAccountStatus(user, 'suspended')} disabled={busy}>Suspend</button>}
         {user.status === 'suspended' && <button className="secondary" onClick={() => changeAccountStatus(user, 'active')} disabled={busy}>Reactivate</button>}
         <button className="secondary admin-delete-button" onClick={() => deleteAccount(user)} disabled={busy}>Delete</button>
-      </div>
+      </div>}
     </article>)}
   </section>
 }
@@ -2811,9 +2813,6 @@ function AdminTestPage({ navigate }) {
 function AdminPage({ onAdminSessionChange, adminSession, account, setAccount, navigate }) {
   const [authStatus, setAuthStatus] = useState('checking')
   const [authError, setAuthError] = useState('')
-  const [loginMode, setLoginMode] = useState('admin')
-  const [username, setUsername] = useState('')
-  const [password, setPassword] = useState('')
   const [chapterId, setChapterId] = useState(curriculum.chapters[0].id)
   const [drafts, setDrafts] = useState([])
   const [selectedDraftId, setSelectedDraftId] = useState('')
@@ -2832,6 +2831,12 @@ function AdminPage({ onAdminSessionChange, adminSession, account, setAccount, na
   const selectedDraft = drafts.find(draft => draft.id === selectedDraftId)
 
   useEffect(() => {
+    if (adminSession) {
+      setAuthStatus('signed-in')
+      onAdminSessionChange(true)
+      return
+    }
+
     let active = true
     fetch('/api/admin/session', { credentials: 'same-origin' })
       .then(async response => {
@@ -2851,7 +2856,7 @@ function AdminPage({ onAdminSessionChange, adminSession, account, setAccount, na
         }
       })
     return () => { active = false }
-  }, [])
+  }, [adminSession, onAdminSessionChange])
 
   useEffect(() => {
     if (!selectedDraft) {
@@ -2921,32 +2926,13 @@ function AdminPage({ onAdminSessionChange, adminSession, account, setAccount, na
     return result
   }
 
-  async function signIn(event) {
-    event.preventDefault()
-    setBusy(true)
-    setAuthError('')
-    try {
-      await requestJson('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
-      })
-      setPassword('')
-      setAuthStatus('signed-in')
-      onAdminSessionChange(true)
-    } catch (err) {
-      setAuthError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function signOut() {
     setBusy(true)
     setError('')
     try {
       await clearPrivateOfflineLessons()
       await requestJson('/api/admin/logout', { method: 'POST' })
+      setAccount(null)
       setAuthStatus('signed-out')
       onAdminSessionChange(false)
       setDrafts([])
@@ -3128,29 +3114,13 @@ function AdminPage({ onAdminSessionChange, adminSession, account, setAccount, na
   }
 
   if (authStatus === 'signed-out') {
-    return <div className="content admin-content">
-      <div className="admin-login-mode-switch" role="group" aria-label="Choose sign-in type">
-        <button type="button" className={loginMode === 'admin' ? 'active' : ''} aria-pressed={loginMode === 'admin'} onClick={() => setLoginMode('admin')}>Administrator</button>
-        <button type="button" className={loginMode === 'student' ? 'active' : ''} aria-pressed={loginMode === 'student'} onClick={() => setLoginMode('student')}>Student / Teacher</button>
-      </div>
-      {loginMode === 'admin'
-        ? <>
-          <PageHeading eyebrow="SECURE ADMINISTRATION" title="Sign in to manage lessons" text="Admin credentials are stored on the server and never in the browser." />
-          <form className="admin-login panel" onSubmit={signIn}>
-            <label>Username<input autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required /></label>
-            <PasswordField label="Password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
-            {authError && <p className="admin-error" role="alert">{authError}</p>}
-            <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-          </form>
-        </>
-        : <AccountPage
-          account={account}
-          adminSession={false}
-          setAccount={setAccount}
-          setAdminSession={onAdminSessionChange}
-          navigate={navigate}
-        />}
-    </div>
+    return <AccountPage
+      account={account}
+      adminSession={false}
+      setAccount={setAccount}
+      setAdminSession={onAdminSessionChange}
+      navigate={navigate}
+    />
   }
 
   return <div className="content admin-content">
