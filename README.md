@@ -85,7 +85,7 @@ The API uses 12 Vercel functions, the Hobby plan's deployment limit. Add future 
 
    Generate a session secret with `openssl rand -base64 48`. Do not prefix these values with `VITE_`, commit them, or paste them into the app's client code.
    Generate the VAPID pair with `npx web-push generate-vapid-keys`; keep the private key only in server environment variables.
-4. Redeploy after setting or changing environment variables. Open `/admin` on the deployed site, sign in, choose a chapter, upload a PDF, review and map its extracted pages, then explicitly publish. The admin page is intentionally omitted from the site navigation.
+4. Redeploy after setting or changing environment variables. On the site or in the APK, choose **Admin sign-in** from the sign-in screen (or open `/admin`), then sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD`. Choose a chapter, upload a PDF, review and map its extracted pages, then explicitly publish. The admin page is intentionally omitted from the main site navigation.
 
 The placeholder-only [`.env.example`](./.env.example) documents the required variables. Replace every placeholder before using it locally; it is not a source of working credentials.
 

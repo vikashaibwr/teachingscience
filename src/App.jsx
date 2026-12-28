@@ -436,6 +436,12 @@ function AuthAccessPage({ account, adminSession, authError, setAccount, setAdmin
       setAdminSession={setAdminSession}
       navigate={navigate}
     />
+    <section className="auth-admin-entry" aria-label="Administrator sign-in">
+      <div><strong>Administrator?</strong><span>Manage accounts and course content.</span></div>
+      <button className="secondary" type="button" onClick={() => navigate('admin')}>
+        Admin sign-in <ChevronRight size={15} />
+      </button>
+    </section>
     <section className="guest-preview">
       <h2>Just looking around?</h2>
       <p>Browse the available lessons and textbooks without an account. Sign in to save chapter progress on this device.</p>

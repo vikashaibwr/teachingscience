@@ -1115,6 +1115,21 @@ textarea:focus {
   font-size: 11px;
 }
 .auth-access .guest-preview { margin-top: 22px; padding: 17px; }
+.auth-admin-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px solid #e8e9f4;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #f8f8ff, #f6f9ff);
+}
+.auth-admin-entry>div { display: grid; gap: 4px; }
+.auth-admin-entry strong { color: #3d4960; font-size: 12px; }
+.auth-admin-entry span { color: #7a8598; font-size: 10px; line-height: 1.5; }
+.auth-admin-entry button { flex: none; }
 .account-page > .account-card {
   border-radius: 18px;
   box-shadow: var(--shadow-card);
@@ -1159,6 +1174,9 @@ textarea:focus {
 [data-theme="dark"] .auth-access { background: #202735; border-color: #30394a; }
 [data-theme="dark"] .auth-sign-in-label { background: #29263e; border-color: #3d385f; color: #d0caff; }
 [data-theme="dark"] .auth-access .account-login label { color: #d4dbea; }
+[data-theme="dark"] .auth-admin-entry { background: #252d3b; border-color: #3a4559; }
+[data-theme="dark"] .auth-admin-entry strong { color: #e3e8f1; }
+[data-theme="dark"] .auth-admin-entry span { color: #b4bfd0; }
 [data-theme="dark"] .auth-access .account-login .admin-help,
 [data-theme="dark"] .guest-preview { background: #252d3b; border-color: #3a4559; }
 [data-theme="dark"] .guest-preview h2,
@@ -1186,6 +1204,8 @@ textarea:focus {
   .public-shell { justify-content: center; padding: 28px 16px max(28px, env(safe-area-inset-bottom)); }
   .public-brand { margin-bottom: 18px; }
   .auth-access { border-radius: 21px; }
+  .auth-admin-entry { align-items: stretch; flex-direction: column; }
+  .auth-admin-entry button { width: 100%; }
   .mobile-bottom-nav {
     border-color: var(--line);
     background: rgba(255,255,255,.94);
