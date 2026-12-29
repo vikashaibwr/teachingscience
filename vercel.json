@@ -1,5 +1,8 @@
 {
   "functions": {
+    "api/auth.js": {
+      "maxDuration": 30
+    },
     "api/admin/test.js": {
       "includeFiles": "befor10th/**/*.json"
     },
@@ -58,6 +61,22 @@
     {
       "source": "/api/auth/session",
       "destination": "/api/auth?action=session"
+    },
+    {
+      "source": "/api/auth/register",
+      "destination": "/api/auth?action=register"
+    },
+    {
+      "source": "/api/auth/registration-fee",
+      "destination": "/api/auth?action=registration-fee"
+    },
+    {
+      "source": "/api/auth/registration-status",
+      "destination": "/api/auth?action=registration-status"
+    },
+    {
+      "source": "/api/auth/payment-webhook",
+      "destination": "/api/auth?action=payment-webhook"
     },
     {
       "source": "/api/admin/users/reset",

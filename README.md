@@ -99,7 +99,35 @@ Publishing Course Content or admin lesson pages asks for confirmation, then crea
 
 The administrator creates student and teacher accounts at `/admin`. Each new account starts pending and gets a one-time setup link that expires after 30 minutes. The admin panel displays the link once so it can be copied and shared securely. Admins can issue a fresh setup/reset link later; generating a new link invalidates the previous one. Users choose a password of at least 12 characters. Passwords are stored as scrypt hashes, and reset/setup tokens are stored only as hashes.
 
-Students and teachers sign in from the **Account** item in the app. There is no public self-registration. Teachers can publish PDF and MCQ content immediately; administrators can edit and delete these materials in addition to managing accounts. Published course materials remain publicly readable for compatibility with the existing lessons.
+Students and teachers sign in from the **Account** item in the app. Student self-registration now uses a one-time INR fee, while teacher accounts and administrator access remain administrator-managed. Teachers can publish PDF and MCQ content immediately; administrators can edit and delete these materials in addition to managing accounts. Published course materials remain publicly readable for compatibility with the existing lessons.
+
+### Student registration fee (Cashfree)
+
+The public account model is a **one-time INR student registration fee**. Students can browse as guests, but an account submitted through `/register` is created and activated only after the backend verifies a successful Cashfree payment. This does not add subscriptions or per-course purchases. The fee is server-configured and must be chosen by the operator before enabling registration.
+
+Add these server-only variables to Vercel (and `.env.local` for local Vercel development):
+
+| Variable | Purpose |
+| --- | --- |
+| `CASHFREE_ENVIRONMENT` | `sandbox` or `production`; set independently for each Vercel environment |
+| `CASHFREE_CLIENT_ID` | Cashfree App ID for that environment |
+| `CASHFREE_CLIENT_SECRET` | Cashfree secret for that environment; never expose or prefix with `VITE_` |
+| `REGISTRATION_FEE_INR` | Fixed fee, in INR, with at most two decimal places |
+| `CASHFREE_API_VERSION` | Optional API version; defaults to `2026-01-01` |
+
+Use sandbox credentials and `CASHFREE_ENVIRONMENT=sandbox` for preview/testing. Set production credentials only in the Vercel production environment and choose `CASHFREE_ENVIRONMENT=production` there. Do not mix credentials across environments. The placeholder in `.env.example` is intentionally not a usable fee.
+
+In the matching Cashfree Merchant Dashboard environment, enable payment success, failure, and user-dropped webhooks and configure the endpoint as `https://<your-domain>/api/auth/payment-webhook` with webhook version `2026-01-01`. Whitelist the production domain for Cashfree checkout. This implementation follows Cashfree's current [Create Order API](https://www.cashfree.com/docs/api-reference/payments/latest/orders/create-order), [hosted web checkout](https://www.cashfree.com/docs/payments/online/web/redirect), and [raw-body webhook signature verification](https://www.cashfree.com/docs/payments/online/webhooks/signature-verification) documentation. Deploy over HTTPS and configure MongoDB Atlas with replica-set/transaction support; successful payment finalization uses a MongoDB transaction. The app creates orders server-side from the configured fee, exposes only the payment session ID to checkout, verifies webhook signatures over the raw body, and independently fetches the order and payment from Cashfree before activating an account. The return redirect never grants access; it only triggers server-side reconciliation. The status route is limited by an unguessable, browser-held registration token, while public order creation has a MongoDB-backed per-IP rate limit.
+
+```text
+/register -> POST /api/auth/register -> MongoDB pending order -> Cashfree hosted checkout
+Cashfree webhook or return-page status check -> Cashfree order/payment API verification
+-> transactional payment + student account activation -> signed account session
+```
+
+The database stores only the password hash and Cashfree payment/order identifiers and statuses; it does not collect or persist card details. Webhook event IDs and Cashfree payment IDs are uniquely indexed to make delivery idempotent. A signed-in self-service receipt/history view, in-app refund workflow, and recurring plans are not part of this one-time account-registration integration; handle refunds through the Cashfree Dashboard until those product rules are defined.
+
+Before going live, run `npm test` and `npm run build`, complete a sandbox registration, verify that pending/failed payments never create a user, repeat webhook delivery, and confirm the successful user can sign in. Set up Atlas backups and test a restore separately; retain Cashfree's dashboard reports for financial reconciliation.
 
 ### Admin random tests
 

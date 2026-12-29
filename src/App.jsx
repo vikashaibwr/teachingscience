@@ -1608,6 +1608,22 @@ function AppPreferences({ className = '', language, subjectId = 'science1', setL
   </div>
 }
 
+async function openCashfreeCheckout(paymentSessionId, mode) {
+  if (!window.Cashfree) {
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script')
+      script.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
+      script.async = true
+      script.onload = resolve
+      script.onerror = () => reject(new Error('Cashfree checkout could not be loaded. Check your connection and try again.'))
+      document.head.appendChild(script)
+    })
+  }
+  if (!window.Cashfree) throw new Error('Cashfree checkout is unavailable.')
+  const cashfree = window.Cashfree({ mode })
+  await cashfree.checkout({ paymentSessionId, redirectTarget: '_self' })
+}
+
 function AccountPage({
   account,
   adminSession,
@@ -1623,8 +1639,91 @@ function AccountPage({
 }) {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
+  const [registrationName, setRegistrationName] = useState('')
+  const [registrationEmail, setRegistrationEmail] = useState('')
+  const [registrationPhone, setRegistrationPhone] = useState('')
+  const [registrationPassword, setRegistrationPassword] = useState('')
+  const [confirmRegistrationPassword, setConfirmRegistrationPassword] = useState('')
+  const [registering, setRegistering] = useState(window.location.pathname === '/register')
+  const [registrationFee, setRegistrationFee] = useState('')
+  const [registrationOrderId, setRegistrationOrderId] = useState('')
+  const [registrationPaymentSessionId, setRegistrationPaymentSessionId] = useState('')
+  const [checkoutMode, setCheckoutMode] = useState('sandbox')
+  const [registrationStatus, setRegistrationStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!registering) return
+    let active = true
+    fetch('/api/auth/registration-fee', { credentials: 'same-origin' })
+      .then(async response => {
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || 'Registration is unavailable.')
+        if (active) setRegistrationFee(`${result.amount} ${result.currency}`)
+      })
+      .catch(err => {
+        if (active) setError(err.message)
+      })
+    return () => { active = false }
+  }, [registering])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const orderId = params.get('payment_order_id')
+    const registrationToken = sessionStorage.getItem('scienceXRegistrationToken')
+    if (!orderId || !registrationToken) return
+
+    let active = true
+    let timeout
+    const deadline = Date.now() + 5 * 60 * 1000
+    setRegistering(true)
+    setRegistrationOrderId(orderId)
+    setRegistrationStatus('Checking payment status with Cashfree…')
+
+    async function checkStatus() {
+      if (!active) return
+      try {
+        const response = await fetch('/api/auth/registration-status', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId, registrationToken }),
+        })
+        const result = await readApiJson(response)
+        if (!response.ok) throw new Error(result.error || 'Payment status could not be checked.')
+        if (!active) return
+        setRegistrationFee(`${result.amount} ${result.currency}`)
+        setRegistrationPaymentSessionId(result.paymentSessionId || '')
+        setCheckoutMode(result.checkoutMode)
+        if (result.status === 'SUCCESS' && result.account) {
+          sessionStorage.removeItem('scienceXRegistrationToken')
+          setAccount(result.account)
+          setAdminSession(false)
+          navigate('home')
+          return
+        }
+        if (result.status === 'FAILED') {
+          setRegistrationStatus('This payment did not complete. You can try checkout again.')
+          return
+        }
+        if (Date.now() >= deadline) {
+          setRegistrationStatus('Payment verification is taking longer than expected. Check again in a moment.')
+          return
+        }
+        setRegistrationStatus('Payment is being verified. This page will update automatically.')
+        timeout = window.setTimeout(checkStatus, 3000)
+      } catch (err) {
+        if (active) setRegistrationStatus(err.message)
+      }
+    }
+
+    void checkStatus()
+    return () => {
+      active = false
+      window.clearTimeout(timeout)
+    }
+  }, [])
 
   async function signIn(event) {
     event.preventDefault()
@@ -1648,6 +1747,66 @@ function AccountPage({
     } finally {
       setBusy(false)
     }
+  }
+
+  async function register(event) {
+    event.preventDefault()
+    setError('')
+    setRegistrationStatus('')
+    if (registrationPassword !== confirmRegistrationPassword) {
+      setError('The passwords do not match.')
+      return
+    }
+    setBusy(true)
+    try {
+      const registrationToken = sessionStorage.getItem('scienceXRegistrationToken') || window.crypto.randomUUID().replace(/-/g, '')
+      sessionStorage.setItem('scienceXRegistrationToken', registrationToken)
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: registrationName,
+          email: registrationEmail,
+          phone: registrationPhone,
+          password: registrationPassword,
+          registrationToken,
+        }),
+      })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Registration could not be started.')
+      setRegistrationOrderId(result.orderId)
+      setRegistrationPaymentSessionId(result.paymentSessionId)
+      setCheckoutMode(result.checkoutMode)
+      setRegistrationFee(`${result.amount} ${result.currency}`)
+      setRegistrationStatus('Opening secure Cashfree checkout…')
+      window.history.replaceState(null, '', `/register?payment_order_id=${encodeURIComponent(result.orderId)}`)
+      await openCashfreeCheckout(result.paymentSessionId, result.checkoutMode)
+    } catch (err) {
+      setError(err.message)
+      setRegistrationStatus('')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function retryCheckout() {
+    setBusy(true)
+    setError('')
+    try {
+      await openCashfreeCheckout(registrationPaymentSessionId, checkoutMode)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function showRegistration(enabled) {
+    setRegistering(enabled)
+    setError('')
+    setRegistrationStatus('')
+    window.history.replaceState(null, '', enabled ? '/register' : '/login')
   }
 
   async function signOut() {
@@ -1686,13 +1845,29 @@ function AccountPage({
           <div><span className="eyebrow">ADMINISTRATOR</span><h2>Admin session active</h2><p>Manage accounts and course content from the secure admin panel.</p></div>
           <button className="primary" onClick={() => navigate('admin')}>Open admin panel</button>
         </section>
-        : <form className="admin-login account-login panel" onSubmit={signIn}>
-          <label>Email or admin username<input autoComplete="username" value={identifier} onChange={event => setIdentifier(event.target.value)} required /></label>
-          <PasswordField label="Password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
-          {error && <p className="admin-error" role="alert">{error}</p>}
-          <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-          <p className="admin-help">Students and teachers sign in with their account email. Administrators use their admin username. Ask an administrator for access or a one-time password setup link.</p>
-        </form>}
+        : registering
+          ? <form className="admin-login account-login panel" onSubmit={register}>
+            <label>Full name<input autoComplete="name" maxLength={100} value={registrationName} onChange={event => setRegistrationName(event.target.value)} required /></label>
+            <label>Email<input type="email" autoComplete="email" maxLength={254} value={registrationEmail} onChange={event => setRegistrationEmail(event.target.value)} required /></label>
+            <label>Indian mobile number<input type="tel" inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} value={registrationPhone} onChange={event => setRegistrationPhone(event.target.value)} required /></label>
+            <PasswordField label="Password (at least 12 characters)" autoComplete="new-password" minLength={12} maxLength={128} value={registrationPassword} onChange={event => setRegistrationPassword(event.target.value)} />
+            <PasswordField label="Confirm password" autoComplete="new-password" minLength={12} maxLength={128} value={confirmRegistrationPassword} onChange={event => setConfirmRegistrationPassword(event.target.value)} />
+            {registrationFee && <p className="registration-fee">One-time student registration fee: <strong>{registrationFee}</strong></p>}
+            {error && <p className="admin-error" role="alert">{error}</p>}
+            {registrationStatus && <p className="admin-help" role="status">{registrationStatus}</p>}
+            {registrationOrderId && registrationPaymentSessionId && registrationStatus && <button className="secondary" type="button" onClick={retryCheckout} disabled={busy}>Retry secure checkout</button>}
+            <button className="primary" type="submit" disabled={busy || !registrationFee}>{busy ? 'Please wait…' : 'Continue to payment'}</button>
+            <p className="admin-help">Your student account is created only after the server verifies successful payment with Cashfree. Use at least 12 characters for your password.</p>
+            <button className="text-button" type="button" onClick={() => showRegistration(false)}>Already have an account? Sign in</button>
+          </form>
+          : <form className="admin-login account-login panel" onSubmit={signIn}>
+            <label>Email or admin username<input autoComplete="username" value={identifier} onChange={event => setIdentifier(event.target.value)} required /></label>
+            <PasswordField label="Password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} />
+            {error && <p className="admin-error" role="alert">{error}</p>}
+            <button className="primary" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+            <p className="admin-help">Students and teachers sign in with their account email. Administrators use their admin username. Ask an administrator for a setup link, or create a student account below.</p>
+            <button className="text-button" type="button" onClick={() => showRegistration(true)}>Create a student account</button>
+          </form>}
     {account?.role === 'student' && <ProgressSharingSettings
       progress={progress}
       quizHistory={quizHistory}
@@ -1754,14 +1929,14 @@ function ProgressSharingSettings({ progress, quizHistory, sharing, loadStatus, s
   </section>
 }
 
-function PasswordField({ label, autoComplete, value, onChange }) {
+function PasswordField({ label, autoComplete, minLength, maxLength, value, onChange }) {
   const [isVisible, setIsVisible] = useState(false)
   const [isHovered, setIsHovered] = useState(false)
   const visible = isVisible || isHovered
 
   return <label>{label}
     <span className="password-field">
-      <input type={visible ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={onChange} required />
+      <input type={visible ? 'text' : 'password'} autoComplete={autoComplete} minLength={minLength} maxLength={maxLength} value={value} onChange={onChange} required />
       <button
         className="password-visibility-toggle"
         type="button"
