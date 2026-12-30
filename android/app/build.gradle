@@ -6,6 +6,29 @@ def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
 def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+def releaseSigningValues = [
+    storeFile: System.getenv('SCIENCE_X_RELEASE_STORE_FILE'),
+    storePassword: System.getenv('SCIENCE_X_RELEASE_STORE_PASSWORD'),
+    keyAlias: System.getenv('SCIENCE_X_RELEASE_KEY_ALIAS'),
+    keyPassword: System.getenv('SCIENCE_X_RELEASE_KEY_PASSWORD'),
+]
+def releaseSigningConfigured = releaseSigningValues.values().every { it }
+def releaseBuildRequested = gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }
+
+if (releaseBuildRequested) {
+    gradle.projectsEvaluated {
+        tasks.matching { it.name.toLowerCase().contains('release') }.configureEach {
+            doFirst {
+                if (!releaseSigningConfigured) {
+                    throw new GradleException('A signed release requires SCIENCE_X_RELEASE_STORE_FILE, SCIENCE_X_RELEASE_STORE_PASSWORD, SCIENCE_X_RELEASE_KEY_ALIAS, and SCIENCE_X_RELEASE_KEY_PASSWORD.')
+                }
+                if (!file(releaseSigningValues.storeFile).isFile()) {
+                    throw new GradleException('SCIENCE_X_RELEASE_STORE_FILE must point to an existing keystore file.')
+                }
+            }
+        }
+    }
+}
 
 android {
     namespace = "com.sciencex.learning"
@@ -23,8 +46,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    if (releaseSigningConfigured) {
+        signingConfigs {
+            release {
+                storeFile file(releaseSigningValues.storeFile)
+                storePassword releaseSigningValues.storePassword
+                keyAlias releaseSigningValues.keyAlias
+                keyPassword releaseSigningValues.keyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            if (releaseSigningConfigured) signingConfig signingConfigs.release
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

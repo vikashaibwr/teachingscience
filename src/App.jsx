@@ -2,19 +2,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { createPortal } from 'react-dom'
 import {
   Atom, Bell, BookOpen, Calculator, Check, ChevronRight, CircleUserRound, ClipboardList, FileUp, FlaskConical,
-  Eye, EyeOff, GraduationCap, Home, Languages, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, Play,
+  CircleHelp, Eye, EyeOff, GraduationCap, Home, Languages, LayoutDashboard, LogOut, Menu, MessageCircle, Moon, Play,
   RotateCcw, Search, Send, Sparkles, Sun, Trophy, X, ZoomIn, ZoomOut
 } from 'lucide-react'
-import curriculum from './curriculum.json'
-import science2Curriculum from './science2Curriculum.json'
-import math1Curriculum from './math1Curriculum.json'
-import math2Curriculum from './math2Curriculum.json'
-import math1FormulaLibrary from './math1Formulas.json'
-import marathiCurriculum from './marathiCurriculum.json'
 import contentSections from './contentSections.json'
-import formulaLibrary from './formulas.json'
-import gravitationQuestions from './gravitationQuestions'
-import { getTeacherAnswer } from './teacherKnowledge.mjs'
 import {
   DAILY_PRACTICE_GOAL_KEY,
   getAverageMastery,
@@ -31,13 +22,13 @@ import {
 import { shuffleAnswers } from './quizUtils.mjs'
 import subjects from './subjects'
 import './account-content.css'
-import TestPage from './TestPage'
-import HomeworkPage from './HomeworkPage'
 
 const ChapterPage = lazy(() => import('./ChapterPage'))
 const EnglishResourcePage = lazy(() => import('./EnglishResourcePage'))
 const FasterDocumentViewer = lazy(() => import('./FasterDocumentViewer'))
 const DocxPreview = lazy(() => import('./FasterDocumentViewer').then(module => ({ default: module.DocxPreview })))
+const TestPage = lazy(() => import('./TestPage'))
+const HomeworkPage = lazy(() => import('./HomeworkPage'))
 const Science2ChapterPage = lazy(() => import('./Science2ChapterPage'))
 const Science2ActivityPage = lazy(() => import('./Science2ChapterPage').then(module => ({ default: module.Science2ActivityPage })))
 const Science2QuestionBankPage = lazy(() => import('./Science2ChapterPage').then(module => ({ default: module.Science2QuestionBankPage })))
@@ -45,6 +36,7 @@ const Science2QuizPage = lazy(() => import('./Science2ChapterPage').then(module 
 
 const navItems = [
   ['home', 'Home', Home],
+  ['guide', 'Getting Started', CircleHelp],
   ['library', 'Library', BookOpen],
   ['formulas', 'Formulas', Calculator],
   ['dashboard', 'Dashboard', LayoutDashboard],
@@ -60,32 +52,55 @@ const navItems = [
 ]
 
 const CONTENT_SECTION_IDS = new Set(contentSections.map(section => section.id))
-const science2Chapters = science2Curriculum.chapters.map((chapter, index, chapters) => {
-  const lastBookPage = (chapters[index + 1]?.pageStart || 121) - 1
-  return {
-    ...chapter,
-    pages: Array.from({ length: lastBookPage - chapter.pageStart + 1 }, (_, pageIndex) => {
-      const bookPage = chapter.pageStart + pageIndex
-      return { bookPage, pdfPage: bookPage + 10 }
-    }),
-  }
-})
-const math1Chapters = math1Curriculum.chapters
-const math2Chapters = math2Curriculum.chapters
-
-const chaptersForSubject = subjectId => subjectId === 'science2'
-  ? science2Chapters
-  : subjectId === 'math1'
-    ? math1Chapters
-    : subjectId === 'math2'
-      ? math2Chapters
-      : subjectId === 'science1'
-        ? curriculum.chapters
-        : subjectId === 'marathi'
-          ? marathiCurriculum.chapters
-          : []
+const OFFLINE_SCIENCE1_CHAPTERS_KEY = 'science-offline-science1-chapters'
+let curriculum = { chapters: [] }
+let marathiCurriculum = { chapters: [] }
+let science2Chapters = []
+let math1Chapters = []
+let math2Chapters = []
+let allCourseChapters = []
+let chaptersForSubject = () => []
+let subjectIdForChapter = () => 'science1'
+let courseDataPromise
+let loadScience1Chapter = async () => { throw new Error('Science 1 lesson data is not ready yet.') }
+let loadAllScience1Chapters = async () => { throw new Error('Science 1 lesson data is not ready yet.') }
 const guestChaptersForSubject = subjectId => chaptersForSubject(subjectId).slice(0, 1)
-const allCourseChapters = [...curriculum.chapters, ...science2Chapters, ...marathiCurriculum.chapters, ...math1Chapters, ...math2Chapters]
+
+function readOfflineScience1ChapterIds() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(OFFLINE_SCIENCE1_CHAPTERS_KEY))
+    return Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : []
+  } catch {
+    return []
+  }
+  const saveScience1ChapterOffline = async id => {
+    setSavingOfflineChapterId(id)
+    setOfflineChapterError('')
+    try {
+      if (!navigator.onLine) throw new Error('Connect to the internet before saving a chapter for offline use.')
+      if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller || !('caches' in window)) {
+        throw new Error('Offline storage is not ready. Reload the app while online, then try again.')
+      }
+      await loadScience1Chapter(id)
+      const url = `/api/content?chapterId=${encodeURIComponent(id)}`
+      const response = await fetch(url, { credentials: 'same-origin' })
+      const result = await readApiJson(response)
+      if (!response.ok) throw new Error(result.error || 'Could not save this chapter’s published lesson text.')
+      const cache = await caches.open('science-x-offline-content-v1')
+      await cache.put(new Request(url), new Response(JSON.stringify(result), {
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      }))
+      const next = [...new Set([...offlineScience1ChapterIds, id])]
+      localStorage.setItem(OFFLINE_SCIENCE1_CHAPTERS_KEY, JSON.stringify(next))
+      setOfflineScience1ChapterIds(next)
+    } catch (error) {
+      console.error(`Science X could not save chapter ${id} for offline use`, error)
+      setOfflineChapterError(error.message)
+    } finally {
+      setSavingOfflineChapterId('')
+    }
+  }
+}
 
 const localized = (language, english, hindi, marathi) => language === 'Hindi'
   ? (hindi || english)
@@ -93,27 +108,14 @@ const localized = (language, english, hindi, marathi) => language === 'Hindi'
     ? (marathi || english)
     : english
 
-const subjectIdForChapter = id =>
-  math1Chapters.some(chapter => chapter.id === id)
-    ? 'math1'
-    : math2Chapters.some(chapter => chapter.id === id)
-      ? 'math2'
-      : marathiCurriculum.chapters.some(chapter => chapter.id === id)
-        ? 'marathi'
-        : science2Chapters.some(chapter => chapter.id === id)
-          ? 'science2'
-          : 'science1'
-
 function readResumeLocation() {
   try {
     const saved = JSON.parse(localStorage.getItem('science-resume-location'))
-    const chapter = chaptersForSubject(saved?.subjectId).find(item => item.id === saved?.chapterId)
-    if (!chapter) return null
-    const pageIndex = Number.isInteger(saved.pageIndex) ? saved.pageIndex : 0
+    if (typeof saved?.subjectId !== 'string' || typeof saved?.chapterId !== 'string') return null
     return {
       subjectId: saved.subjectId,
       chapterId: saved.chapterId,
-      pageIndex: Math.max(0, Math.min(pageIndex, chapter.pages.length - 1)),
+      pageIndex: Number.isInteger(saved.pageIndex) ? Math.max(0, saved.pageIndex) : 0,
     }
   } catch {
     return null
@@ -149,7 +151,7 @@ function readPreferredTextSize() {
   }
 }
 
-const quizData = {
+let quizData = {
   gravitation: [
     ['The force that attracts every object towards Earth is called?', 'Gravitational force', 'Magnetic force', 'Friction', 'Nuclear force'],
     ['Escape velocity is the velocity needed to?', 'Escape Earth’s gravitational field', 'Orbit the Moon', 'Fall freely', 'Float in air'],
@@ -245,17 +247,9 @@ const quizData = {
   ],
 }
 
-marathiCurriculum.chapters.forEach(chapter => {
-  quizData[chapter.id] = chapter.questions.map(question => [
-    question.question,
-    question.answer,
-    ...['अपूर्ण माहिती', 'योग्य पर्याय नाही', 'विरुद्ध अर्थ'].filter(option => option !== question.answer),
-  ])
-})
+const localQuestionBankModules = import.meta.glob('../befor10th/*.json', { import: 'default' })
 
-const localQuestionBankModules = import.meta.glob('../befor10th/*.json', { eager: true, import: 'default' })
-
-function getQuestionBankSubjectIds(bank, filePath) {
+function getQuestionBankSubjectIds(bank = {}, filePath) {
   const source = `${bank.subject || ''} ${bank.title || ''} ${filePath}`.toLocaleLowerCase()
   if (/hindi|हिंदी/.test(source)) return /grammar|व्याकरण/.test(source) ? ['hindi-grammar', 'hindi'] : ['hindi']
   if (/english|अंग्रेज़ी/.test(source)) return /grammar/.test(source) ? ['english-grammar', 'english'] : ['english']
@@ -269,55 +263,112 @@ function getQuestionBankSubjectIds(bank, filePath) {
   return []
 }
 
-const localQuestionBankMaterials = Object.entries(localQuestionBankModules).map(([filePath, bank]) => {
-  const subjectIds = getQuestionBankSubjectIds(bank, filePath)
-  return {
-    subjectId: subjectIds[0],
-    subjectIds,
-    title: bank.title || filePath.split('/').pop(),
-    subjectName: subjects.find(subject => subject.id === subjectIds[0])?.name,
-    payload: bank,
-  }
-})
-
-const assessmentMaterials = Object.entries(quizData).map(([chapterId, questions]) => {
-  const chapter = allCourseChapters.find(item => item.id === chapterId)
-  return {
-    subjectId: subjectIdForChapter(chapterId),
-    title: `${chapter?.title || chapterId} assessment`,
-    payload: {
-      questions: questions.map(([question, answer, ...otherOptions]) => ({
-        question,
-        options: [answer, ...otherOptions],
-        correctIndex: 0,
-      })),
-    },
-  }
-})
-
-const science2AssessmentMaterials = science2Chapters.map(chapter => ({
-  subjectId: 'science2',
-  title: `${chapter.title} assessment`,
-  payload: {
-    questions: chapter.topics.map(topic => ({
-      question: topic.question,
-      options: [topic.answer, ...topic.distractors],
-      correctIndex: 0,
-      explanation: topic.explanation,
-    })),
-  },
+const localQuestionBankCatalog = Object.entries(localQuestionBankModules).map(([filePath, load]) => ({
+  filePath,
+  load,
+  subjectIds: getQuestionBankSubjectIds({}, filePath),
+  questionCount: Number(filePath.match(/_(\d+)_mcqs\.json$/)?.[1] || 0),
 }))
 
-const builtInTeacherMaterials = [
-  ...localQuestionBankMaterials,
-  ...assessmentMaterials,
-  ...science2AssessmentMaterials,
-  {
-    subjectId: 'science1',
-    title: 'Gravitation Question Bank',
-    payload: { questions: gravitationQuestions },
-  },
-]
+async function loadLocalQuestionBankMaterials(subjectId) {
+  const banks = localQuestionBankCatalog.filter(bank => !subjectId || bank.subjectIds.includes(subjectId))
+  return Promise.all(banks.map(async ({ filePath, load }) => {
+    const bank = await load()
+    const subjectIds = getQuestionBankSubjectIds(bank, filePath)
+    return {
+      subjectId: subjectIds[0],
+      subjectIds,
+      title: bank.title || filePath.split('/').pop(),
+      subjectName: subjects.find(subject => subject.id === subjectIds[0])?.name,
+      payload: bank,
+    }
+  }))
+}
+
+let builtInTeacherMaterials = []
+
+function loadCourseData() {
+  if (!courseDataPromise) {
+    courseDataPromise = Promise.all([
+      import('./science1CourseData.mjs'),
+      import('./science2CourseData.mjs'),
+      import('./mathCourseData.mjs'),
+      import('./marathiCourseData.mjs'),
+    ])
+      .then(([science1, science2, math, marathi]) => {
+        curriculum = science1.default
+        loadScience1Chapter = science1.loadScience1Chapter
+        loadAllScience1Chapters = science1.loadAllScience1Chapters
+        marathiCurriculum = marathi.default
+        science2Chapters = science2.default
+        math1Chapters = math.math1Chapters
+        math2Chapters = math.math2Chapters
+        chaptersForSubject = subjectId => subjectId === 'science2'
+          ? science2Chapters
+          : subjectId === 'math1'
+            ? math1Chapters
+            : subjectId === 'math2'
+              ? math2Chapters
+              : subjectId === 'science1'
+                ? curriculum.chapters
+                : subjectId === 'marathi'
+                  ? marathiCurriculum.chapters
+                  : []
+        allCourseChapters = [...curriculum.chapters, ...science2Chapters, ...marathiCurriculum.chapters, ...math1Chapters, ...math2Chapters]
+        subjectIdForChapter = id =>
+          math1Chapters.some(chapter => chapter.id === id)
+            ? 'math1'
+            : math2Chapters.some(chapter => chapter.id === id)
+              ? 'math2'
+              : marathiCurriculum.chapters.some(chapter => chapter.id === id)
+                ? 'marathi'
+                : science2Chapters.some(chapter => chapter.id === id)
+                  ? 'science2'
+                  : 'science1'
+        for (const chapter of marathiCurriculum.chapters) {
+          quizData[chapter.id] = chapter.questions.map(question => [
+            question.question,
+            question.answer,
+            ...['अपूर्ण माहिती', 'योग्य पर्याय नाही', 'विरुद्ध अर्थ'].filter(option => option !== question.answer),
+          ])
+        }
+        builtInTeacherMaterials = [
+          ...Object.entries(quizData).map(([chapterId, questions]) => {
+            const chapter = allCourseChapters.find(item => item.id === chapterId)
+            return {
+              subjectId: subjectIdForChapter(chapterId),
+              title: `${chapter?.title || chapterId} assessment`,
+              payload: {
+                questions: questions.map(([question, answer, ...otherOptions]) => ({
+                  question,
+                  options: [answer, ...otherOptions],
+                  correctIndex: 0,
+                })),
+              },
+            }
+          }),
+          ...science2Chapters.map(chapter => ({
+            subjectId: 'science2',
+            title: `${chapter.title} assessment`,
+            payload: {
+              questions: chapter.topics.map(topic => ({
+                question: topic.question,
+                options: [topic.answer, ...topic.distractors],
+                correctIndex: 0,
+                explanation: topic.explanation,
+              })),
+            },
+          })),
+        ]
+        return { curriculum, chaptersForSubject }
+      })
+      .catch(error => {
+        courseDataPromise = null
+        throw error
+      })
+  }
+  return courseDataPromise
+}
 
 function readProgress() {
   try { return JSON.parse(localStorage.getItem('science-progress')) || {} } catch { return {} }
@@ -412,6 +463,7 @@ function getInitialPage() {
     '/admin/test': 'admin-test',
     '/tests': 'tests',
     '/homework': 'homework',
+    '/guide': 'guide',
     '/login': 'account',
     '/register': 'account',
     '/reset-password': 'reset-password',
@@ -420,8 +472,9 @@ function getInitialPage() {
 
 function PublicPage({ children }) {
   return <div className="public-shell">
-    <header className="public-brand"><span className="brand-mark"><Atom size={21} /></span><span><strong>Science<span>X</span></strong><small>Learning platform</small></span></header>
-    {children}
+    <a className="skip-link" href="#main-content">Skip to main content</a>
+    <header className="public-brand"><span className="brand-mark" aria-hidden="true"><Atom size={21} /></span><span><strong>Science<span>X</span></strong><small>Learning platform</small></span></header>
+    <main id="main-content" className="public-main" tabIndex={-1}>{children}</main>
   </div>
 }
 
@@ -440,8 +493,65 @@ function AuthAccessPage({ account, adminSession, authError, setAccount, setAdmin
       <h2>Just looking around?</h2>
       <p>Browse the available lessons and textbooks without an account. Sign in to save chapter progress on this device.</p>
       <button className="secondary" type="button" onClick={onGuestAccess}>Explore as guest</button>
+      <button className="text-button guide-link" type="button" onClick={() => navigate('guide')}>
+        <CircleHelp size={15} /> New to Science X? Read the quick guide
+      </button>
     </section>
   </div>
+}
+
+function GettingStartedPage({ guestMode = false, onGuestAccess, onSignIn, navigate }) {
+  return (
+    <div className="content getting-started">
+      <PageHeading
+        eyebrow="WELCOME TO SCIENCE X"
+        title="A quick guide to learning"
+        text="Find a subject, learn a chapter, and practise at your own pace."
+      />
+      <div className="guide-grid">
+        <section className="panel guide-card">
+          <span className="guide-number">01</span>
+          <h2>Choose how to begin</h2>
+          <p>Explore as a guest to preview lessons, or sign in with your student or teacher account. You can create a student account from the sign-in screen. Ask your administrator for a teacher account or setup link.</p>
+        </section>
+        <section className="panel guide-card">
+          <span className="guide-number">02</span>
+          <h2>Find a course</h2>
+          <p>Open Home or Library, choose a subject, then select an available chapter. Science 1, Science 2, Mathematics 1, Mathematics 2 Chapter 1, and English resources currently have learning materials; other subjects may be coming soon.</p>
+        </section>
+        <section className="panel guide-card">
+          <span className="guide-number">03</span>
+          <h2>Learn and keep your place</h2>
+          <p>Work through the chapter lessons and source materials, then mark the chapter complete. Use Continue to return to your recent lesson. Sign in to save chapter progress to your account on this device.</p>
+        </section>
+        <section className="panel guide-card">
+          <span className="guide-number">04</span>
+          <h2>Practise and review</h2>
+          <p>Choose a subject to open Assessments, Question Bank, Revision, or the Formula Library. Quiz results help you review topics and follow your learning progress from the Dashboard.</p>
+        </section>
+        <section className="panel guide-card">
+          <span className="guide-number">05</span>
+          <h2>Ask the AI Teacher</h2>
+          <p>Ask a study question or try a suggested prompt. The AI Teacher searches the learning materials available in Science X and can show source references; it does not use an external AI model.</p>
+        </section>
+        <section className="panel guide-card">
+          <span className="guide-number">06</span>
+          <h2>Use Science X offline</h2>
+          <p>The Android APK is an app wrapper for the live website and needs an internet connection. In the website app, while online, use Download all for offline on the Dashboard to save supported lessons and textbooks for offline study. Sign-in and account features need internet.</p>
+        </section>
+      </div>
+      <section className="panel guide-preferences">
+        <h2>Make it comfortable</h2>
+        <p>Use the language and text-size controls in the navigation, and the moon/sun button in the top bar to switch themes. Translations are available only for some lessons.</p>
+      </section>
+      <div className="guide-actions">
+        {guestMode
+          ? <button className="primary" type="button" onClick={() => navigate('library')}>Browse courses</button>
+          : <button className="primary" type="button" onClick={onGuestAccess}>Explore as guest</button>}
+        <button className="secondary" type="button" onClick={onSignIn}>{guestMode ? 'Sign in' : 'Sign in or create an account'}</button>
+      </div>
+    </div>
+  )
 }
 
 function StudentNotificationCenter({ account, openSubject, openChapter, navigate }) {
@@ -654,6 +764,16 @@ function App() {
   const [account, setAccount] = useState(null)
   const [adminSession, setAdminSession] = useState(false)
   const [authStatus, setAuthStatus] = useState('checking')
+  const [courseDataReady, setCourseDataReady] = useState(false)
+  const [courseDataError, setCourseDataError] = useState('')
+  const [courseDataRetry, setCourseDataRetry] = useState(0)
+  const [science1Chapter, setScience1Chapter] = useState(null)
+  const [science1ChapterLoadStatus, setScience1ChapterLoadStatus] = useState('idle')
+  const [science1ChapterLoadError, setScience1ChapterLoadError] = useState('')
+  const [science1ChapterRetry, setScience1ChapterRetry] = useState(0)
+  const [offlineScience1ChapterIds, setOfflineScience1ChapterIds] = useState(readOfflineScience1ChapterIds)
+  const [savingOfflineChapterId, setSavingOfflineChapterId] = useState('')
+  const [offlineChapterError, setOfflineChapterError] = useState('')
   const [authError, setAuthError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
   const [signOutError, setSignOutError] = useState('')
@@ -885,6 +1005,59 @@ function App() {
   }
   const authenticated = Boolean(account || adminSession)
   const canSaveProgress = authenticated && !guestMode
+  useEffect(() => {
+    const needsCourseData = authenticated || guestMode || ['admin', 'admin-test'].includes(page)
+    if (courseDataReady || !needsCourseData) return
+    let active = true
+    setCourseDataError('')
+    loadCourseData()
+      .then(data => {
+        if (!active) return
+        const savedLocation = initialStudyLocation
+        const savedChapter = savedLocation
+          ? data.chaptersForSubject(savedLocation.subjectId).find(item => item.id === savedLocation.chapterId)
+          : null
+        if (savedChapter) {
+          setResumeLocation({
+            ...savedLocation,
+            pageIndex: Math.min(savedLocation.pageIndex, savedChapter.pages.length - 1),
+          })
+          setSubjectId(savedLocation.subjectId)
+          setChapterId(savedChapter.id)
+        } else if (savedLocation) {
+          setResumeLocation(null)
+          setSubjectId('science1')
+          setChapterId(data.curriculum.chapters[0]?.id || 'gravitation')
+        }
+        setRecentChapters(readRecentChapters())
+        setCourseDataReady(true)
+      })
+      .catch(error => {
+        console.error('Science X course data could not load', error)
+        if (active) setCourseDataError(error.message)
+      })
+    return () => { active = false }
+  }, [authenticated, guestMode, courseDataReady, courseDataRetry, initialStudyLocation, page])
+  useEffect(() => {
+    if (!courseDataReady || page !== 'chapter' || subjectId !== 'science1') return
+    let active = true
+    setScience1Chapter(null)
+    setScience1ChapterLoadStatus('loading')
+    setScience1ChapterLoadError('')
+    loadScience1Chapter(chapterId)
+      .then(loadedChapter => {
+        if (!active) return
+        setScience1Chapter(loadedChapter)
+        setScience1ChapterLoadStatus('ready')
+      })
+      .catch(error => {
+        console.error('Science X Science 1 chapter pages could not load', error)
+        if (!active) return
+        setScience1ChapterLoadError(error.message)
+        setScience1ChapterLoadStatus('error')
+      })
+    return () => { active = false }
+  }, [courseDataReady, page, subjectId, chapterId, science1ChapterRetry])
   const resumeChapter = allCourseChapters.find(item => item.id === resumeLocation?.chapterId)
   const navigate = useCallback((next) => {
     setPage(next)
@@ -894,6 +1067,7 @@ function App() {
       'admin-test': '/admin/test',
       tests: '/tests',
       homework: '/homework',
+      guide: '/guide',
     }[next]
     if (route) {
       window.history.replaceState(null, '', route)
@@ -969,7 +1143,7 @@ function App() {
     navigate(destination)
   }
   const openSection = (section) => {
-    if (guestMode && !offline && !['home', 'library', 'subject', 'chapter'].includes(section)) {
+    if (guestMode && !offline && !['home', 'guide', 'library', 'subject', 'chapter'].includes(section)) {
       openSignIn()
       return
     }
@@ -1040,6 +1214,11 @@ function App() {
     if (page === 'reset-password') {
       return <PublicPage><PasswordSetupPage navigate={navigate} /></PublicPage>
     }
+    if (page === 'guide') {
+      return <PublicPage>
+        <GettingStartedPage onGuestAccess={enterGuestMode} onSignIn={() => navigate('account')} />
+      </PublicPage>
+    }
     return <PublicPage>
       <AuthAccessPage
         account={account}
@@ -1050,6 +1229,19 @@ function App() {
         onGuestAccess={enterGuestMode}
         navigate={navigate}
       />
+    </PublicPage>
+  }
+
+  if ((authenticated || guestMode || ['admin', 'admin-test'].includes(page)) && !courseDataReady) {
+    return <PublicPage>
+      <section className="course-data-loading" aria-live="polite">
+        {courseDataError
+          ? <>
+              <p role="alert">Learning content could not be loaded: {courseDataError}</p>
+              <button className="primary" type="button" onClick={() => setCourseDataRetry(attempt => attempt + 1)}>Retry loading lessons</button>
+            </>
+          : <p role="status">Preparing your learning space…</p>}
+      </section>
     </PublicPage>
   }
 
@@ -1066,7 +1258,7 @@ function App() {
           {(guestMode
             ? offlineGuest
               ? navItems.filter(([id]) => !['account', 'community', 'tests', 'homework'].includes(id))
-              : navItems.filter(([id]) => ['home', 'library'].includes(id))
+              : navItems.filter(([id]) => ['home', 'guide', 'library'].includes(id))
             : navItems).map(([id, label, Icon]) => (
             <button key={id} className={page === id || (page === 'subject-picker' && sectionToOpen === id) ? 'active' : ''} onClick={() => openSection(id)}>
               <Icon size={18} /><span>{label}</span>
@@ -1113,7 +1305,7 @@ function App() {
           ><Menu size={20} /></button>
           <div className="global-search">
             <Search size={17} />
-            <input value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && navigate('library')} placeholder="Search subjects and chapters..." />
+            <input aria-label="Search subjects and chapters" value={search} onChange={e => setSearch(e.target.value)} onKeyDown={e => e.key === 'Enter' && navigate('library')} placeholder="Search subjects and chapters..." />
             <kbd>⌘ K</kbd>
           </div>
           <AppPreferences
@@ -1147,6 +1339,7 @@ function App() {
               ? 'You’re offline. Previously loaded lessons and practice may still be available.'
               : pwaError || 'Install Science X for faster access to your lessons and practice.'}
           </span>
+          {offline && <button className="secondary" type="button" onClick={() => window.location.reload()}>Retry connection</button>}
           {installPrompt && <button className="secondary" type="button" onClick={() => void installApp()}>Install app</button>}
         </div>}
 
@@ -1170,7 +1363,18 @@ function App() {
           ? <Suspense fallback={<div className="content" role="status">Loading English resources…</div>}>
               <EnglishResourcePage navigate={navigate} canManageResources={account?.role === 'teacher' || account?.role === 'admin' || adminSession} />
             </Suspense>
-          : <SubjectPage subject={subject} navigate={navigate} openChapter={openChapter} guestMode={guestMode} language={lessonLanguage} />)}
+          : <SubjectPage
+              subject={subject}
+              navigate={navigate}
+              openChapter={openChapter}
+              guestMode={guestMode}
+              language={lessonLanguage}
+              offline={offline}
+              savedOfflineChapterIds={offlineScience1ChapterIds}
+              savingOfflineChapterId={savingOfflineChapterId}
+              offlineChapterError={offlineChapterError}
+              onSaveScience1Chapter={saveScience1ChapterOffline}
+            />)}
         {page === 'english-resources' && <Suspense fallback={<div className="content" role="status">Loading English resources…</div>}>
           <EnglishResourcePage navigate={navigate} canManageResources={account?.role === 'teacher' || account?.role === 'admin' || adminSession} />
         </Suspense>}
@@ -1181,7 +1385,8 @@ function App() {
           <FasterDocumentViewer navigate={navigate} canManageResources={account?.role === 'teacher' || account?.role === 'admin' || adminSession} />
         </Suspense>}
         {page === 'subject-picker' && <SubjectPicker subjects={subjects} sectionTitle={sectionTitle} openSubject={openSubject} destination={sectionToOpen} guestMode={guestMode} />}
-        {page !== 'home' && page !== 'library' && page !== 'formulas' && page !== 'subject' && page !== 'subject-picker' && page !== 'teacher' && page !== 'community' && page !== 'tests' && page !== 'homework' && <CourseContext subject={subject} navigate={navigate} />}
+        {page !== 'home' && page !== 'guide' && page !== 'library' && page !== 'formulas' && page !== 'subject' && page !== 'subject-picker' && page !== 'teacher' && page !== 'community' && page !== 'tests' && page !== 'homework' && <CourseContext subject={subject} navigate={navigate} />}
+        {page === 'guide' && <GettingStartedPage guestMode={guestMode} onGuestAccess={enterGuestMode} onSignIn={openSignIn} navigate={navigate} />}
         {page === 'dashboard' && (subjectHasContent ? <DashboardPage chapters={chapters} openChapter={openChapter} openQuizChapter={openQuizChapter} progress={progress} completed={completed} quizHistory={quizHistory} canViewSharedProgress={['teacher', 'admin'].includes(account?.role) || adminSession} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'chapter' && subjectHasContent && (subject.id === 'science2'
           ? <Suspense fallback={<div className="content" role="status">Loading chapter…</div>}>
@@ -1237,15 +1442,19 @@ function App() {
               <Science2QuizPage chapter={chapter} language={lessonLanguage} setLanguage={setLanguage} onQuizComplete={saveQuizAttempt} />
             </Suspense>
           : subjectHasContent ? <QuizPage chapter={chapter} language={lessonLanguage} onQuizComplete={saveQuizAttempt} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
-        {page === 'tests' && !guestMode && <TestPage account={account || { name: 'Administrator', role: 'admin' }} />}
-        {page === 'homework' && !guestMode && <HomeworkPage account={account || { name: 'Administrator', role: 'admin' }} />}
+        {page === 'tests' && !guestMode && <Suspense fallback={<div className="content" role="status">Loading tests…</div>}>
+          <TestPage account={account || { name: 'Administrator', role: 'admin' }} />
+        </Suspense>}
+        {page === 'homework' && !guestMode && <Suspense fallback={<div className="content" role="status">Loading homework…</div>}>
+          <HomeworkPage account={account || { name: 'Administrator', role: 'admin' }} />
+        </Suspense>}
         {page === 'question-bank' && (subject.id === 'science2'
           ? <Suspense fallback={<div className="content" role="status">Loading questions…</div>}>
               <Science2QuestionBankPage chapter={chapter} language={lessonLanguage} setLanguage={setLanguage} />
             </Suspense>
           : subjectHasContent
             ? <QuestionBankPage chapter={chapter} openChapter={openChapter} language={lessonLanguage} />
-            : localQuestionBankMaterials.some(material => material.subjectIds?.includes(subject.id))
+            : localQuestionBankCatalog.some(material => material.subjectIds.includes(subject.id))
               ? <SubjectQuestionBankPage subject={subject} />
               : <SubjectComingSoon subject={subject} navigate={navigate} />)}
         {page === 'revision' && (subjectHasContent ? <RevisionPage chapters={chapters} openChapter={openChapter} language={lessonLanguage} setLanguage={setLanguage} /> : <SubjectComingSoon subject={subject} navigate={navigate} />)}
@@ -1330,7 +1539,7 @@ function HomePage({
             <button className="secondary" onClick={() => navigate('library')}>Browse all courses</button>
           </div>
         </div>
-        <div className="hero-visual" aria-label="Science illustration">
+        <div className="hero-visual" aria-hidden="true">
           <div className="orbit orbit-one"><span /></div>
           <div className="orbit orbit-two"><span /></div>
           <div className="atom-core"><Atom size={64} /></div>
@@ -1403,7 +1612,7 @@ function ChapterCard({ chapter, index, openChapter, language = 'English' }) {
 
 function SubjectCard({ subject, index, openSubject, courseProgress }) {
   const ready = !!subject.available ||
-    localQuestionBankMaterials.some(material => material.subjectIds?.includes(subject.id))
+    localQuestionBankCatalog.some(material => material.subjectIds.includes(subject.id))
   return (
     <button className={`subject-card ${ready ? 'ready' : ''}`} onClick={() => openSubject(subject.id)}>
       <span className="subject-card-icon"><BookOpen size={20} /></span>
@@ -1425,11 +1634,18 @@ function SunIcon(props) { return <Sun {...props} /> }
 
 function LibraryPage({ subjects, search, setSearch, openSubject }) {
   const query = search.trim().toLowerCase()
+  const searchIndex = useMemo(() => new Map(subjects.map(subject => [
+    subject.id,
+    [
+      subject.name,
+      subject.description,
+      ...chaptersForSubject(subject.id).map(chapter =>
+        `${chapter.title} ${chapter.titleHindi || ''} ${chapter.subtitle} ${chapter.subtitleHindi || ''} ${chapter.objectives.join(' ')} ${chapter.objectivesHindi?.join(' ') || ''} ${chapter.topics?.map(topic => `${topic.title} ${topic.titleHindi} ${topic.explanation} ${topic.explanationHindi}`).join(' ') || ''}`
+      ),
+    ].join(' ').toLowerCase(),
+  ])), [subjects])
   const filteredSubjects = subjects.filter(subject =>
-    !query || `${subject.name} ${subject.description}`.toLowerCase().includes(query) ||
-    chaptersForSubject(subject.id).some(chapter =>
-      `${chapter.title} ${chapter.titleHindi || ''} ${chapter.subtitle} ${chapter.subtitleHindi || ''} ${chapter.objectives.join(' ')} ${chapter.objectivesHindi?.join(' ') || ''} ${chapter.topics?.map(topic => `${topic.title} ${topic.titleHindi} ${topic.explanation} ${topic.explanationHindi}`).join(' ') || ''}`.toLowerCase().includes(query)
-    )
+    !query || searchIndex.get(subject.id)?.includes(query)
   )
   return (
     <div className="content">
@@ -1449,13 +1665,31 @@ function LibraryPage({ subjects, search, setSearch, openSubject }) {
 function FormulaLibraryPage({ subjects, guestMode }) {
   const [selectedSubjectId, setSelectedSubjectId] = useState('science1')
   const [selectedChapterId, setSelectedChapterId] = useState('gravitation')
+  const [formulaData, setFormulaData] = useState(null)
+  const [formulaLoadError, setFormulaLoadError] = useState('')
   const selectedSubject = subjects.find(item => item.id === selectedSubjectId)
   const chapters = guestMode ? guestChaptersForSubject(selectedSubjectId) : chaptersForSubject(selectedSubjectId)
   const selectedChapter = chapters.find(chapter => chapter.id === selectedChapterId)
-  const formulas = formulaLibrary[selectedSubjectId]?.[selectedChapterId] ||
-    math1FormulaLibrary[selectedChapterId] ||
+  const formulas = formulaData?.formulaLibrary[selectedSubjectId]?.[selectedChapterId] ||
+    formulaData?.math1FormulaLibrary[selectedChapterId] ||
     []
   const categories = [...new Set(formulas.map(formula => formula.category))]
+
+  useEffect(() => {
+    let active = true
+    Promise.all([import('./formulas.json'), import('./math1Formulas.json')])
+      .then(([formulaLibrary, math1FormulaLibrary]) => {
+        if (active) setFormulaData({
+          formulaLibrary: formulaLibrary.default,
+          math1FormulaLibrary: math1FormulaLibrary.default,
+        })
+      })
+      .catch(error => {
+        console.error('Science X formula library could not load', error)
+        if (active) setFormulaLoadError('The formula library could not be loaded. Reload the page to try again.')
+      })
+    return () => { active = false }
+  }, [])
 
   function selectSubject(id) {
     setSelectedSubjectId(id)
@@ -1478,6 +1712,8 @@ function FormulaLibraryPage({ subjects, guestMode }) {
         </select>
       </label>
     </div>
+    {!formulaData && !formulaLoadError && <p role="status">Loading formulas…</p>}
+    {formulaLoadError && <p role="alert">{formulaLoadError}</p>}
     {!chapters.length
       ? <div className="panel formula-empty"><Calculator size={22} /><h2>{selectedSubject?.name} formulas are coming soon</h2><p>Science 1 Chapters 1–4 and Mathematics 1 Chapter 1 are available now.</p></div>
       : selectedChapter && formulas.length
@@ -1502,9 +1738,9 @@ function FormulaLibraryPage({ subjects, guestMode }) {
 function SubjectPage({ subject, navigate, openChapter, guestMode, language = 'English' }) {
   const chapters = guestMode ? guestChaptersForSubject(subject.id) : chaptersForSubject(subject.id)
   const hasContent = chapters.length > 0
-  const questionCount = localQuestionBankMaterials
-    .filter(material => material.subjectIds?.includes(subject.id))
-    .reduce((count, material) => count + (material.payload.questions?.length || 0), 0)
+  const questionCount = localQuestionBankCatalog
+    .filter(material => material.subjectIds.includes(subject.id))
+    .reduce((count, material) => count + material.questionCount, 0)
   return (
     <div className="content">
       <button className="back-library" onClick={() => navigate('library')}>← All subjects</button>
@@ -3491,10 +3727,33 @@ function OfflineLearningPanel() {
           const result = event.data
           if (result.type === 'progress') setDownloadProgress(result)
           if (result.type === 'complete') {
-            setDownloadProgress(null)
-            setLastUpdatedAt(result.updatedAt)
+            setDownloadProgress({ completed: 0, total: 1, current: 'Built-in subject question banks' })
             channel.port1.close()
-            resolve()
+            void (async () => {
+              const cache = await caches.open('science-x-offline-content-v1')
+              await cache.delete('/__science-x-offline-resources__')
+              await Promise.all([
+                loadLocalQuestionBankMaterials(),
+                loadCourseData(),
+                import('./gravitationQuestions'),
+                import('./teacherKnowledge.mjs'),
+              ])
+              await cache.put('/__science-x-offline-resources__', new Response(JSON.stringify({ updatedAt: result.updatedAt }), {
+                headers: { 'Content-Type': 'application/json; charset=utf-8' },
+              }))
+              setDownloadProgress(null)
+              setLastUpdatedAt(result.updatedAt)
+              resolve()
+            })().catch(async error => {
+              try {
+                const cache = await caches.open('science-x-offline-content-v1')
+                await cache.delete('/__science-x-offline-resources__')
+              } catch (cacheError) {
+                console.error('Could not clear the incomplete offline download status.', cacheError)
+              }
+              setDownloadProgress(null)
+              reject(error)
+            })
           }
           if (result.type === 'error') {
             setDownloadProgress(null)
@@ -3721,7 +3980,13 @@ function TeacherPage() {
   const [materials, setMaterials] = useState([])
   const [materialsStatus, setMaterialsStatus] = useState('loading')
   const [materialsError, setMaterialsError] = useState('')
+  const [localMaterials, setLocalMaterials] = useState([])
+  const [localMaterialsStatus, setLocalMaterialsStatus] = useState('loading')
+  const [localMaterialsError, setLocalMaterialsError] = useState('')
+  const [asking, setAsking] = useState(false)
+  const [askError, setAskError] = useState('')
   const messagesEndRef = useRef(null)
+  const teacherMaterials = useMemo(() => [...localMaterials, ...builtInTeacherMaterials], [localMaterials])
 
   useEffect(() => {
     let active = true
@@ -3750,50 +4015,85 @@ function TeacherPage() {
   }, [])
 
   useEffect(() => {
+    let active = true
+    Promise.all([loadLocalQuestionBankMaterials(), import('./gravitationQuestions')])
+      .then(([questionBanks, gravitationQuestions]) => {
+        if (!active) return
+        setLocalMaterials([
+          ...questionBanks,
+          {
+            subjectId: 'science1',
+            subjectIds: ['science1'],
+            title: 'Gravitation Question Bank',
+            payload: { questions: gravitationQuestions.default },
+          },
+        ])
+        setLocalMaterialsStatus('ready')
+      })
+      .catch(error => {
+        console.error('Science X local question banks could not load', error)
+        if (!active) return
+        setLocalMaterialsError(error.message)
+        setLocalMaterialsStatus('error')
+      })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages])
 
-  const ask = () => {
+  const ask = async () => {
     const question = input.trim()
-    if (!question || materialsStatus === 'loading') return
-    const selectedSubject = subjects.find(item => item.id === subjectFilter)
-    const {
-      text: answer,
-      source,
-      reference: exactReference,
-      question: sourceQuestion,
-      answer: practiceAnswer,
-      explanation: practiceExplanation,
-      citation,
-    } = getTeacherAnswer({
-      question,
-      subjectId: subjectFilter === 'all' ? undefined : subjectFilter,
-      subjectName: selectedSubject?.name,
-      materials: [...materials, ...builtInTeacherMaterials],
-      chapters: [...curriculum.chapters, ...science2Chapters],
-      mode,
-    })
-    const referenceLabel = exactReference || {
-      'saved course material': 'Published course material',
-      'Science 1 textbook': 'Textbook chapter and page',
-      'curated explanation': 'Study guide',
-    }[source]
-    const sourceDetails = citation?.type === 'course-material'
-      ? `${subjects.find(item => item.id === citation.subjectId)?.name || 'Course'} · ${exactReference || citation.title}`
-      : referenceLabel
-    const responseQuestion = sourceQuestion
-    const responseAnswer = mode === 'Practice' ? (practiceAnswer || answer) : answer
-    setMessages(m => [...m,
-      { role: 'user', text: question },
-      {
-        role: 'assistant',
-        question: responseQuestion,
-        text: responseAnswer,
-        source: sourceDetails,
-        explanation: mode === 'Practice' ? practiceExplanation : undefined,
-      },
-    ])
-    setInput('')
+    if (!question || asking || materialsStatus === 'loading' || localMaterialsStatus === 'loading') return
+    setAsking(true)
+    setAskError('')
+    try {
+      const { getTeacherAnswer } = await import('./teacherKnowledge.mjs')
+      const selectedSubject = subjects.find(item => item.id === subjectFilter)
+      const {
+        text: answer,
+        source,
+        reference: exactReference,
+        question: sourceQuestion,
+        answer: practiceAnswer,
+        explanation: practiceExplanation,
+        citation,
+      } = getTeacherAnswer({
+        question,
+        subjectId: subjectFilter === 'all' ? undefined : subjectFilter,
+        subjectName: selectedSubject?.name,
+        materials: [...materials, ...teacherMaterials],
+        chapters: [...curriculum.chapters, ...science2Chapters],
+        mode,
+      })
+      const referenceLabel = exactReference || {
+        'saved course material': 'Published course material',
+        'Science 1 textbook': 'Textbook chapter and page',
+        'curated explanation': 'Study guide',
+      }[source]
+      const sourceDetails = citation?.type === 'course-material'
+        ? `${subjects.find(item => item.id === citation.subjectId)?.name || 'Course'} · ${exactReference || citation.title}`
+        : referenceLabel
+      const responseQuestion = sourceQuestion
+      const responseAnswer = mode === 'Practice' ? (practiceAnswer || answer) : answer
+      setMessages(m => [...m,
+        { role: 'user', text: question },
+        {
+          role: 'assistant',
+          question: responseQuestion,
+          text: responseAnswer,
+          source: sourceDetails,
+          explanation: mode === 'Practice' ? practiceExplanation : undefined,
+        },
+      ])
+      setInput('')
+    } catch (error) {
+      console.error('Science X AI Teacher could not search its learning materials', error)
+      setAskError('The AI Teacher could not search the learning materials. Please try again.')
+    } finally {
+      setAsking(false)
+    }
   }
 
   const guideName = subjectFilter === 'all'
@@ -3831,6 +4131,9 @@ function TeacherPage() {
       </div>
       {materialsStatus === 'loading' && <p className="teacher-material-status" role="status">Loading published questions from every subject…</p>}
       {materialsStatus === 'error' && <p className="teacher-material-status error" role="status">Published course materials could not be loaded: {materialsError} Built-in banks and assessments remain available.</p>}
+      {localMaterialsStatus === 'loading' && <p className="teacher-material-status" role="status">Preparing built-in question banks…</p>}
+      {localMaterialsStatus === 'error' && <p className="teacher-material-status error" role="alert">Built-in question banks could not be loaded: {localMaterialsError}</p>}
+      {askError && <p className="teacher-material-status error" role="alert">{askError}</p>}
       <div className="messages" role="log" aria-label="Conversation">
         {messages.map((m, i) => <div key={i} className={`message ${m.role}`}>
           {m.role === 'assistant' && <span className="message-avatar"><Sparkles size={15} /></span>}
@@ -3853,7 +4156,7 @@ function TeacherPage() {
       </div>
       <div className="chat-input">
         <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && ask()} placeholder="Ask a question from any subject..." />
-        <button onClick={ask} aria-label="Send question" disabled={!input.trim() || materialsStatus === 'loading'}><Send size={18} /></button>
+        <button onClick={ask} aria-label="Send question" disabled={!input.trim() || asking || materialsStatus === 'loading' || localMaterialsStatus === 'loading'}><Send size={18} /></button>
       </div>
     </div>
   </div>
@@ -4071,7 +4374,35 @@ function QuizPage({ chapter, language, onQuizComplete }) {
 function QuestionBankPage({ chapter, openChapter, language }) {
   const [filter, setFilter] = useState('All')
   const [search, setSearch] = useState('')
-  const englishOrMarathiQuestions = chapter.id === 'gravitation'
+  const [gravitationQuestions, setGravitationQuestions] = useState([])
+  const [gravitationLoadStatus, setGravitationLoadStatus] = useState(chapter.id === 'gravitation' ? 'loading' : 'idle')
+  const [gravitationLoadError, setGravitationLoadError] = useState('')
+  const isGravitation = chapter.id === 'gravitation'
+
+  useEffect(() => {
+    if (!isGravitation) {
+      setGravitationLoadStatus('idle')
+      return
+    }
+    let active = true
+    setGravitationLoadStatus('loading')
+    setGravitationLoadError('')
+    import('./gravitationQuestions')
+      .then(module => {
+        if (!active) return
+        setGravitationQuestions(module.default)
+        setGravitationLoadStatus('ready')
+      })
+      .catch(error => {
+        console.error('Science X Gravitation question bank could not load', error)
+        if (!active) return
+        setGravitationLoadError(error.message)
+        setGravitationLoadStatus('error')
+      })
+    return () => { active = false }
+  }, [isGravitation])
+
+  const englishOrMarathiQuestions = isGravitation
     ? gravitationQuestions
     : chapter.questions || []
   const questions = language === 'Hindi' && chapter.questionsHindi?.length
@@ -4092,6 +4423,8 @@ function QuestionBankPage({ chapter, openChapter, language }) {
         : 'Original practice covering the chapter’s core ideas, with step-by-step answers and explanations.'}
     />
     {language === 'Hindi' && <p className="language-availability-note" role="status">This chapter’s worked question bank is currently available in English.</p>}
+    {isGravitation && gravitationLoadStatus === 'loading' && <p role="status">Loading worked questions…</p>}
+    {isGravitation && gravitationLoadStatus === 'error' && <p role="alert">Gravitation questions could not be loaded: {gravitationLoadError}</p>}
     {questions.length > 0 ? <>
       <div className="question-bank-tools">
         <label className="inline-search">
@@ -4133,7 +4466,7 @@ function QuestionBankPage({ chapter, openChapter, language }) {
         ))}
         {visibleQuestions.length === 0 && <p className="question-bank-empty">No questions match this search. Try another word or choose a different filter.</p>}
       </div>
-    </> : <section className="question-bank-coming">
+    </> : isGravitation ? null : <section className="question-bank-coming">
       <h2>This chapter’s worked bank is coming next.</h2>
       <p>The first completed bank is for Gravitation. Choose it to practise its exercise topics with worked solutions.</p>
       <button className="primary" onClick={() => openChapter('gravitation')}>Open Gravitation <ChevronRight size={16} /></button>
@@ -4145,20 +4478,43 @@ function SubjectQuestionBankPage({ subject }) {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(0)
   const [answers, setAnswers] = useState({})
+  const [materials, setMaterials] = useState([])
+  const [loadStatus, setLoadStatus] = useState('loading')
+  const [loadError, setLoadError] = useState('')
   const pageSize = 20
-  const questions = localQuestionBankMaterials
-    .filter(material => material.subjectIds?.includes(subject.id))
+  const questions = useMemo(() => materials
     .flatMap(material => (material.payload.questions || []).map((question, index) => ({
       ...question,
       key: `${material.title}-${question.id ?? index}`,
       source: material.title,
-    })))
+    }))), [materials])
   const query = search.trim().toLocaleLowerCase()
-  const filteredQuestions = questions.filter(question =>
+  const filteredQuestions = useMemo(() => questions.filter(question =>
     `${question.category || ''} ${question.question} ${question.explanation || ''}`.toLocaleLowerCase().includes(query),
-  )
+  ), [query, questions])
   const pageCount = Math.ceil(filteredQuestions.length / pageSize)
   const visibleQuestions = filteredQuestions.slice(page * pageSize, (page + 1) * pageSize)
+
+  useEffect(() => {
+    let active = true
+    setLoadStatus('loading')
+    setLoadError('')
+    setPage(0)
+    setAnswers({})
+    loadLocalQuestionBankMaterials(subject.id)
+      .then(questionBanks => {
+        if (!active) return
+        setMaterials(questionBanks)
+        setLoadStatus('ready')
+      })
+      .catch(error => {
+        console.error(`Science X ${subject.id} question bank could not load`, error)
+        if (!active) return
+        setLoadError(error.message)
+        setLoadStatus('error')
+      })
+    return () => { active = false }
+  }, [subject.id])
 
   function updateSearch(value) {
     setSearch(value)
@@ -4172,8 +4528,10 @@ function SubjectQuestionBankPage({ subject }) {
         <Search size={18} />
         <input aria-label="Search subject question bank" value={search} onChange={event => updateSearch(event.target.value)} placeholder="Search questions…" />
       </label>
-      <span className="question-bank-count">{filteredQuestions.length} questions</span>
+      <span className="question-bank-count">{loadStatus === 'ready' ? `${filteredQuestions.length} questions` : ''}</span>
     </div>
+    {loadStatus === 'loading' && <p role="status">Loading subject question banks…</p>}
+    {loadStatus === 'error' && <p role="alert">Question banks could not be loaded: {loadError}</p>}
     <div className="question-bank-list">
       {visibleQuestions.map((question, index) => {
         const selected = answers[question.key]
@@ -4201,7 +4559,7 @@ function SubjectQuestionBankPage({ subject }) {
           </p>}
         </article>
       })}
-      {!visibleQuestions.length && <p className="question-bank-empty">No questions match your search.</p>}
+      {loadStatus === 'ready' && !visibleQuestions.length && <p className="question-bank-empty">No questions match your search.</p>}
     </div>
     {pageCount > 1 && <div className="question-bank-pagination">
       <button className="secondary" type="button" disabled={page === 0} onClick={() => setPage(current => current - 1)}>Previous</button>

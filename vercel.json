@@ -43,6 +43,10 @@
       "destination": "/"
     },
     {
+      "source": "/guide",
+      "destination": "/"
+    },
+    {
       "source": "/reset-password",
       "destination": "/"
     },

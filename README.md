@@ -25,7 +25,7 @@ npm run preview
 
 ## Android app (APK)
 
-The Android app is a Capacitor shell around the live website at `https://teachingscience.vercel.app`. It uses the website's same-origin `/api` endpoints, so accounts, course content, and backend data remain shared. The app requires an internet connection and displays the current deployed site; it does not bundle a separate backend or an offline copy of the lessons.
+The Android app is a Capacitor shell around the live website at `https://teachingscience.vercel.app`. It uses the website's same-origin `/api` endpoints, so accounts, course content, and backend data remain shared. The app requires an internet connection and displays the current deployed site; it does not bundle a separate backend or an offline copy of the lessons. Changes to the in-app guide appear in the APK after the website is deployed.
 
 To build an installable debug APK, install Android Studio with Android SDK API 37 and Java, then run:
 
@@ -34,9 +34,15 @@ npm install
 npm run android:apk
 ```
 
-The APK is created at `android/app/build/outputs/apk/debug/app-debug.apk`. Install it on a connected Android phone with `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`, or copy the APK to the phone and open it to install. If the deployed website URL changes, update `server.url` in [`capacitor.config.json`](./capacitor.config.json) and rebuild.
+The Android-specific Vite build packages only a small local fallback page; the APK loads its app code and public resources from the deployed website. This avoids duplicating the website bundle and textbooks in the APK. The debug APK is created at `android/app/build/outputs/apk/debug/app-debug.apk` and copied to [`apkfile/Science-X.apk`](./apkfile/Science-X.apk) for distribution. Install it on a connected Android phone with `adb install -r android/app/build/outputs/apk/debug/app-debug.apk`, or copy the APK to the phone and open it to install. If the deployed website URL changes, update `server.url` in [`capacitor.config.json`](./capacitor.config.json) and rebuild.
+
+The login and guide pages now load the large course-data modules only after a learner enters the app; the offline-download flow also caches those modules. The opening Science X atom uses a short 3D-style motion that follows the device/browser reduced-motion setting.
+
+For a signed release APK, create and securely store your own Android upload keystore outside this repository, then set `SCIENCE_X_RELEASE_STORE_FILE` to its absolute path and set `SCIENCE_X_RELEASE_STORE_PASSWORD`, `SCIENCE_X_RELEASE_KEY_ALIAS`, and `SCIENCE_X_RELEASE_KEY_PASSWORD` in the build environment before running `npm run android:release-apk`. The build refuses to create a release without these values. Never commit the keystore or passwords. The existing `apkfile/Science-X.apk` remains a debug build; a release signature cannot be produced until a keystore is supplied.
 
 The app includes chapter learning pages, source PDF viewing, progress tracking, a local AI Teacher, chapter revision notes, assessments, worked question banks, dark mode, and interactive simulations. All six Mathematics 1 chapters and Mathematics 2 Chapter 1 include original concept explanations, formula-library sections, and worked practice organised by practice-set topics. Learners can resume a chapter, revisit recent chapters, choose a preferred lesson language where translations exist, adjust text size, and use mobile navigation, a skip-to-content link, visible keyboard focus, and reduced-motion support. Course progress uses the selected subject’s actual chapter count. Guest learners can browse without an account; chapter progress is saved locally only after sign-in. Science 2 provides all ten chapters with original English/Hindi summaries, concept checks, revision notes, practice questions, formula references, study activities, and the complete source books in both languages. The AI Teacher does not call an external model: it searches bundled question banks and assessments, published course MCQs across subjects, curated explanations, available Science 1 textbook text, and Science 2 practice questions. Subject filtering is optional.
+
+New learners can open **Getting Started** from the sign-in screen or app navigation for a walkthrough of courses, lessons, practice, account access, and offline use.
 
 ## Advanced learning and offline support
 
